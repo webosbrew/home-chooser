@@ -10,6 +10,7 @@ SYSTEMD_RUN=${HOMECHOOSER_SYSTEMD_RUN:-systemd-run}
 RUNTIME=${HOMECHOOSER_RUNTIME:-/tmp/homechooser-runtime}
 CHOICE=${HOMECHOOSER_CHOICE:-/var/lib/webosbrew/homechooser/home}
 INIT_LINK=${HOMECHOOSER_INIT_LINK:-/var/lib/webosbrew/init.d/homechooser}
+HOMEKEY_FLAG=${HOMECHOOSER_HOMEKEY_FLAG:-/var/lib/webosbrew/homechooser/homekey}
 PIDFILE=${HOMECHOOSER_PIDFILE:-$RUNTIME/watcher.pid}
 DPIDFILE=${HOMECHOOSER_DAEMON_PIDFILE:-$RUNTIME/watcher-daemon.pid}
 PROC=${HOMECHOOSER_PROC:-/proc}
@@ -114,8 +115,13 @@ case "$1" in
 esac
 if [ -x "$BINARY" ]; then
     # Refresh the copy only for a boot entry that uses it: `link` stages it, and without the link nothing would
-    # ever run or remove it, so a copy made here would outlive an uninstall.
-    [ ! -L "$INIT_LINK" ] || stage_boot || exit 1
+    # ever run or remove it, so a copy made here would outlive an uninstall. One that 0.3.0 and earlier staged with
+    # no boot entry goes, unless a choice or the Home key flag is there (both are written before `link` runs).
+    if [ -L "$INIT_LINK" ]; then
+        stage_boot || exit 1
+    elif [ ! -e "$CHOICE" ] && [ ! -e "$HOMEKEY_FLAG" ]; then
+        rm -rf "$BOOT_DIR"
+    fi
     if [ "${major:-0}" -lt 6 ] || [ "${major:-0}" -gt 9 ]; then
         if [ -z "$1" ]; then
             [ ! -f "$SERVICE_SCRIPTS/homechooser-access" ] || /bin/sh "$SERVICE_SCRIPTS/homechooser-access" apply

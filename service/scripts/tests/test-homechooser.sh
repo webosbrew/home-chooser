@@ -33,7 +33,7 @@ cp "$HERE/homechooser" "$T/service-scripts/homechooser"
 printf '#!/bin/sh\nexit 0\n' > "$T/service-scripts/homechooser-access"
 printf 'HC_TEST=yes\n' > "$T/service-scripts/lib/common.sh"
 export HOMECHOOSER_SERVICE_SCRIPTS="$T/service-scripts" HOMECHOOSER_BOOT_DIR="$T/boot" HOMECHOOSER_CHOICE="$T/home"
-export HOMECHOOSER_INIT_LINK="$T/init.d/homechooser"
+export HOMECHOOSER_INIT_LINK="$T/init.d/homechooser" HOMECHOOSER_HOMEKEY_FLAG="$T/homekey"
 mkdir -p "$T/init.d"
 for major in 4 5 6 7 8 9 10 11 12; do
     printf 'Rockhopper release %s.0.0-1 (test)\n' "$major" > "$T/starfish-release"
@@ -46,6 +46,17 @@ for major in 4 5 6 7 8 9 10 11 12; do
     grep -qF -- --no-block "$T/commands"
     $SH "$HERE/homechooser"
     [ ! -e "$T/boot" ] || { echo "major $major: boot copy staged without a boot entry"; exit 1; }
+    # A copy an earlier version staged with no boot entry is removed; not while a choice or the Home key flag is
+    # there (written before `link` stages it and links).
+    for keep in home homekey; do
+        $SH "$HERE/homechooser" stage
+        touch "$T/$keep"
+        $SH "$HERE/homechooser" watch
+        [ -e "$T/boot" ] || [ "$major" -ge 6 -a "$major" -le 9 ] || { echo "major $major: copy removed with $keep"; exit 1; }
+        rm -f "$T/$keep"
+    done
+    $SH "$HERE/homechooser" watch
+    [ ! -e "$T/boot" ] || { echo "major $major: orphan boot copy kept"; exit 1; }
     $SH "$HERE/homechooser" stage
     if [ "$major" -ge 6 ] && [ "$major" -le 9 ]; then
         [ ! -e "$T/boot" ]

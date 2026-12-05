@@ -488,7 +488,9 @@ The policy is in `service/src/policy.c` and tested on the host (`test-policy`, b
   on 5/10–12 stages `homechooser-daemon` and boot/access helpers in `/var/lib/webosbrew/homechooser/boot`, then links
   `/var/lib/webosbrew/init.d/homechooser` to that boot copy on 5/10–12, or to the installed entry on 6–9 (replacing an earlier entry). The entry queues `homechooser-daemon --boot` in a nonblocking transient unit, before RPC name registration; it becomes the watcher after apply. `unlink`
   removes the link and copy. The entry script refreshes that copy (`watch`, a boot) only while the link exists: without
-  a link nothing would run the copy, or remove it once Home Chooser is uninstalled.
+  a link nothing would run the copy, or remove it once Home Chooser is uninstalled. A copy with no link, no stored choice
+  and no Home key flag (one that 0.3.0 and earlier staged at every open) is removed there; the choice or the flag is
+  always written before `link`, so a copy that is about to be linked is never taken.
   `linkStatus` returns `entry` (`none`, `file`, `link`, `dangling`) and `target`. The service directory
   is the fixed `/media/developer/apps/usr/palm/services/org.webosbrew.homechooser.service`.
 * **Watcher supervision and revival**: on systemd the watcher is the transient unit `homechooser-home`
