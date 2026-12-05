@@ -9,6 +9,7 @@ SYSTEMCTL=${HOMECHOOSER_SYSTEMCTL:-systemctl}
 SYSTEMD_RUN=${HOMECHOOSER_SYSTEMD_RUN:-systemd-run}
 RUNTIME=${HOMECHOOSER_RUNTIME:-/tmp/homechooser-runtime}
 CHOICE=${HOMECHOOSER_CHOICE:-/var/lib/webosbrew/homechooser/home}
+INIT_LINK=${HOMECHOOSER_INIT_LINK:-/var/lib/webosbrew/init.d/homechooser}
 PIDFILE=${HOMECHOOSER_PIDFILE:-$RUNTIME/watcher.pid}
 DPIDFILE=${HOMECHOOSER_DAEMON_PIDFILE:-$RUNTIME/watcher-daemon.pid}
 PROC=${HOMECHOOSER_PROC:-/proc}
@@ -112,7 +113,9 @@ case "$1" in
     *) exit 2 ;;
 esac
 if [ -x "$BINARY" ]; then
-    stage_boot || exit 1
+    # Refresh the copy only for a boot entry that uses it: `link` stages it, and without the link nothing would
+    # ever run or remove it, so a copy made here would outlive an uninstall.
+    [ ! -L "$INIT_LINK" ] || stage_boot || exit 1
     if [ "${major:-0}" -lt 6 ] || [ "${major:-0}" -gt 9 ]; then
         if [ -z "$1" ]; then
             [ ! -f "$SERVICE_SCRIPTS/homechooser-access" ] || /bin/sh "$SERVICE_SCRIPTS/homechooser-access" apply
