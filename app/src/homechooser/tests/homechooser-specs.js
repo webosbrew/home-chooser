@@ -19,6 +19,7 @@ const ENSURE = ensureEntryCommand();
 const WATCH = startWatcherCommand();
 const STOP = stopWatcherCommand();
 const REFRESH = 'homekeyRefresh';
+const ACCESS = 'accessApply';
 
 const ABSENT = {returnValue: false, errorCode: -1, errorText: 'There is no matched result from DB'};
 const UNKNOWN = {returnValue: false, errorText: 'Unknown method "setDefaultApp" for category "/"'};
@@ -314,7 +315,7 @@ describe('webOS 4.0: the key filter is the whole setting', () => {
 		expect(res.needsHomeKeyHook).toBe(true);
 		expect(tv.luna).toEqual([]);
 		expect(tv.files).toEqual([[HOME_FILE, MINE], [PREVIOUS_FILE, OTHER + '\n']]);
-		expect(tv.commands).toEqual([ENSURE, WATCH, REFRESH]);
+		expect(tv.commands).toEqual([ACCESS, ENSURE, WATCH, REFRESH]);
 	});
 
 	test('choosing LG Home (Ribbon): the choice is dropped, the filter is restored, the record is never touched', async () => {
@@ -323,7 +324,7 @@ describe('webOS 4.0: the key filter is the whole setting', () => {
 		expect(res.ok).toBe(true);
 		expect(res.stockId).toBe(STOCK);
 		expect(tv.luna).toEqual([]);
-		expect(tv.commands).toEqual([STOP, REFRESH, WATCH]);
+		expect(tv.commands).toEqual([STOP, ACCESS, REFRESH, WATCH]);
 		expect(tv.files).toContainEqual(['rm', HOME_FILE]);
 		expect(tv.files).toContainEqual([PREVIOUS_FILE, MINE + '\n']);
 	});
@@ -332,7 +333,69 @@ describe('webOS 4.0: the key filter is the whole setting', () => {
 		const tv = fakeTV({record: {home: STOCK}});
 		await chooser(tv, [4, 10, 2]).apply(MINE);
 		expect(tv.luna).toEqual([GET, SET({home: MINE})]);
-		expect(tv.commands).toEqual([ENSURE, WATCH]);
+		expect(tv.commands).toEqual([ACCESS, ENSURE, WATCH]);
+	});
+
+	// The Uninstall alert's grant (homechooser-access) exists only while a launcher is chosen: the installer leaves it
+	// behind, and only a watcher, which runs only then, removes it at an uninstall.
+	describe('4.x: the access files follow the choice', () => {
+		const withAccess = (tv, stdout) => Object.assign({}, tv, {
+			exec: async (c) => {
+				const out = await tv.exec(c);
+				return c === ACCESS ? {stdout, stderr: ''} : out;
+			}
+		});
+		const make = (tv, version, restartService) => createHomeChooser({
+			rootLuna: tv.rootLuna, exec: tv.exec, readFile: tv.readFile, writeFile: tv.writeFile, removeFile: tv.removeFile, version, restartService
+		});
+
+		test('a new grant restarts the service after the choice is stored and before the watcher starts', async () => {
+			const tv = fakeTV();
+			const order = [];
+			const restartService = jest.fn(async () => order.push('restart'));
+			const access = withAccess(tv, 'restart-service\n');
+			const res = await make(Object.assign({}, access, {exec: async (c) => {
+				order.push(c);
+				return access.exec(c);
+			}}), V40, restartService).apply(MINE);
+			expect(res.ok).toBe(true);
+			expect(res.warnings).toEqual([]);
+			expect(restartService).toHaveBeenCalledTimes(1);
+			expect(order).toEqual([ACCESS, 'restart', ENSURE, WATCH, REFRESH]);
+			expect(tv.calls.findIndex((c) => c[0] === 'write' && c[1] === HOME_FILE))
+				.toBeLessThan(tv.calls.findIndex((c) => c[0] === 'exec' && c[1] === ACCESS));
+		});
+
+		test('no change: no restart', async () => {
+			const restartService = jest.fn();
+			await make(withAccess(fakeTV(), ''), V40, restartService).apply(MINE);
+			expect(restartService).not.toHaveBeenCalled();
+		});
+
+		test('LG Home chosen: applied after the choice is removed', async () => {
+			const tv = fakeTV({record: {home: MINE}});
+			await chooser(tv, [4, 10, 2]).restoreStock(STOCK);
+			expect(tv.commands.slice(0, 2)).toEqual([STOP, ACCESS]);
+			expect(tv.calls.findIndex((c) => c[0] === 'remove' && c[1] === HOME_FILE))
+				.toBeLessThan(tv.calls.findIndex((c) => c[0] === 'exec' && c[1] === ACCESS));
+		});
+
+		test('a failure is a warning; the choice still goes ahead', async () => {
+			const tv = fakeTV();
+			const res = await chooser(Object.assign({}, tv, {exec: async (c) => {
+				if (c === ACCESS) throw new Error('accessApply exited with status 1');
+				return tv.exec(c);
+			}}), V40).apply(MINE);
+			expect(res.ok).toBe(true);
+			expect(res.warnings).toEqual(['Could not update the launcher access: accessApply exited with status 1']);
+			expect(tv.commands).toEqual([ENSURE, WATCH, REFRESH]);
+		});
+
+		test.each([[5, 6, 1], [7, 6, 0], [10, 3, 1]])('not on %i.x', async (...version) => {
+			const tv = fakeTV({record: {home: STOCK}, profile: profileReply(STOCK)});
+			await chooser(tv, version).apply(MINE);
+			expect(tv.commands).not.toContain(ACCESS);
+		});
 	});
 });
 

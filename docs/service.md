@@ -293,8 +293,19 @@ groups that 11.x and 12.x give every developer app: the reading methods under `a
 list is the one variable `LAUNCHER_METHODS` at the top of the script, each entry `method:group`
 (`query` or `launcher`), which every grant is built from; `test-homechooser-access.sh` checks it
 against the spec's `x-permission` (`grants` plus `getInfo`). None includes `uninstallConfirmed` or
-`rebootPrompt`; on 4.x `uninstallConfirmed` alone is also granted to the `private` group, in its own manifest
-([Launcher API: confirmation and removal](#launcher-api-confirmation-and-removal)).
+`rebootPrompt`; on 4.x, while a launcher is chosen, `uninstallConfirmed` alone is also granted to the `private` group, in
+its own manifest ([Launcher API: confirmation and removal](#launcher-api-confirmation-and-removal)).
+
+At an uninstall the installer removes its manifest and the files that manifest lists, which includes the launcher API
+file, but nothing else under these roots: the 4.x manifest of our own and its API file stay unless the watcher removes
+them (`remove`, run when it finds Home Chooser gone). Up to 0.3.0 apply wrote them at the first open, so an uninstall
+with no launcher chosen (no watcher running, no boot entry) left `manifests.d/org.webosbrew.homechooser.confirm.json` and
+`api-permissions.d/org.webosbrew.homechooser.confirm.api.json` behind for good (seen on webOS 4.0, W18R 05.50.70.01).
+So apply writes them only while a launcher is chosen (`/var/lib/webosbrew/homechooser/home` is not empty), which is when
+a watcher runs, and removes them otherwise. The app runs `accessApply` on 4.x right after it stores or removes the
+choice, and restarts the service when that prints `restart-service`, before it starts the watcher (whose own apply then
+finds nothing to change and so does not stop the service under the app); the first open after an update, and a reinstall,
+remove a copy an earlier version left.
 
 On 11+ the service takes its provided groups when it registers: on 11.2.0 a changed file followed by
 `ls-control scan-services` alone did not let a launcher in while the same service instance ran, and a
@@ -395,7 +406,8 @@ is the capability. For the hub to admit it, `homechooser-access apply` writes, o
 method, no other, in the group Surface Manager holds) and a manifest of its own, `manifests.d/org.webosbrew.homechooser.confirm.json`
 (the hub skips a manifest it has already loaded, so the installer's cannot take a new file; a manifest needs a version).
 The service takes its groups when it registers, so the apply asks for a service restart (`restart-service`) when the file
-changed; `remove` and any release from 5 on delete both files. `rebootPrompt`'s button calls `tvpower/power/reboot` directly; it is never shown
+changed; an apply with no launcher chosen, `remove` and any release from 5 on delete both files
+([Luna access files](#luna-access-files)). `rebootPrompt`'s button calls `tvpower/power/reboot` directly; it is never shown
 on 4.x (the Home key needs no reboot there), so that button is unchanged and unverified on 4.x.
 
 ## Launcher lists, icons and subscriptions
@@ -475,7 +487,10 @@ The policy is in `service/src/policy.c` and tested on the host (`test-policy`, b
 * **Boot entry**: `link` creates `/var/lib/webosbrew/init.d`, sets mode 755 on the installed scripts,
   on 5/10–12 stages `homechooser-daemon` and boot/access helpers in `/var/lib/webosbrew/homechooser/boot`, then links
   `/var/lib/webosbrew/init.d/homechooser` to that boot copy on 5/10–12, or to the installed entry on 6–9 (replacing an earlier entry). The entry queues `homechooser-daemon --boot` in a nonblocking transient unit, before RPC name registration; it becomes the watcher after apply. `unlink`
-  removes the link and copy.
+  removes the link and copy. The entry script refreshes that copy (`watch`, a boot) only while the link exists: without
+  a link nothing would run the copy, or remove it once Home Chooser is uninstalled. A copy with no link, no stored choice
+  and no Home key flag (one that 0.3.0 and earlier staged at every open) is removed there; the choice or the flag is
+  always written before `link`, so a copy that is about to be linked is never taken.
   `linkStatus` returns `entry` (`none`, `file`, `link`, `dangling`) and `target`. The service directory
   is the fixed `/media/developer/apps/usr/palm/services/org.webosbrew.homechooser.service`.
 * **Watcher supervision and revival**: on systemd the watcher is the transient unit `homechooser-home`

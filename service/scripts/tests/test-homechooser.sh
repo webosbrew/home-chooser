@@ -33,9 +33,37 @@ cp "$HERE/homechooser" "$T/service-scripts/homechooser"
 printf '#!/bin/sh\nexit 0\n' > "$T/service-scripts/homechooser-access"
 printf 'HC_TEST=yes\n' > "$T/service-scripts/lib/common.sh"
 export HOMECHOOSER_SERVICE_SCRIPTS="$T/service-scripts" HOMECHOOSER_BOOT_DIR="$T/boot" HOMECHOOSER_CHOICE="$T/home"
+export HOMECHOOSER_INIT_LINK="$T/init.d/homechooser" HOMECHOOSER_HOMEKEY_FLAG="$T/homekey"
+mkdir -p "$T/init.d"
 for major in 4 5 6 7 8 9 10 11 12; do
     printf 'Rockhopper release %s.0.0-1 (test)\n' "$major" > "$T/starfish-release"
     rm -rf "$T/boot"
+    # No boot entry (no launcher chosen): opening the app (watch) and a boot stage no copy, which nothing would
+    # run or remove after an uninstall.
+    rm -f "$HOMECHOOSER_INIT_LINK"
+    : > "$T/commands"
+    $SH "$HERE/homechooser" watch
+    grep -qF -- --no-block "$T/commands"
+    $SH "$HERE/homechooser"
+    [ ! -e "$T/boot" ] || { echo "major $major: boot copy staged without a boot entry"; exit 1; }
+    # A copy an earlier version staged with no boot entry is removed; not while a choice or the Home key flag is
+    # there (written before `link` stages it and links).
+    for keep in home homekey; do
+        $SH "$HERE/homechooser" stage
+        touch "$T/$keep"
+        $SH "$HERE/homechooser" watch
+        [ -e "$T/boot" ] || [ "$major" -ge 6 -a "$major" -le 9 ] || { echo "major $major: copy removed with $keep"; exit 1; }
+        rm -f "$T/$keep"
+    done
+    $SH "$HERE/homechooser" watch
+    [ ! -e "$T/boot" ] || { echo "major $major: orphan boot copy kept"; exit 1; }
+    # its parent (the state directory) goes with it when empty, and stays when not
+    mkdir -p "$T/state/boot" && touch "$T/state/other"
+    HOMECHOOSER_BOOT_DIR="$T/state/boot" $SH "$HERE/homechooser" watch
+    [ ! -e "$T/state/boot" ] && [ -f "$T/state/other" ] || { echo "major $major: state directory handling"; exit 1; }
+    rm "$T/state/other"; mkdir "$T/state/boot"
+    HOMECHOOSER_BOOT_DIR="$T/state/boot" $SH "$HERE/homechooser" watch
+    [ ! -e "$T/state" ] || { echo "major $major: empty state directory kept"; exit 1; }
     $SH "$HERE/homechooser" stage
     if [ "$major" -ge 6 ] && [ "$major" -le 9 ]; then
         [ ! -e "$T/boot" ]
@@ -44,6 +72,11 @@ for major in 4 5 6 7 8 9 10 11 12; do
         cmp "$HERE/homechooser" "$T/boot/homechooser"
         test -x "$T/boot/homechooser-daemon"
         test -f "$T/boot/lib/common.sh"
+        ln -s "$T/boot/homechooser" "$HOMECHOOSER_INIT_LINK"
+        # With the boot entry, the copy is refreshed (an upgrade's new daemon).
+        echo stale > "$T/boot/homechooser-daemon"
+        $SH "$HERE/homechooser" watch
+        cmp "$T/service" "$T/boot/homechooser-daemon"
         : > "$T/commands"
         $SH "$HERE/homechooser"
         [ ! -s "$T/commands" ] # unchosen installed legacy boot only applies access
@@ -207,4 +240,4 @@ waitran() { n=0; while [ "$(wc -l < "$T/ran")" -lt "$1" ] && [ $n -lt 50 ]; do s
     alive "$holder" || { echo 'holder was signalled'; exit 1; }
     kill "$holder"; rm -rf "$T/rt/lock"
 ) || { echo "FAIL watcher without systemd"; exit 1; }
-printf 'PASS boot entry: native unit, active-unit guard, 5-12 staging and stopped uninstall fallback, watcher loop and daemon without systemd (%s)\n' "$SH"
+printf 'PASS boot entry: native unit, active-unit guard, 4-5 and 10-12 staging only with a boot entry and stopped uninstall fallback, watcher loop and daemon without systemd (%s)\n' "$SH"

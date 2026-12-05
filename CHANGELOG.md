@@ -5,6 +5,10 @@ All notable changes to Home Chooser are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Uninstalling Home Chooser with no launcher chosen left files behind. On webOS 4.0 and 4.5 these were two luna bus files (`/var/luna-service2-dev/manifests.d/org.webosbrew.homechooser.confirm.json` and its `api-permissions.d` file, which let the launcher's Uninstall alert work); on 4.x, 5 and 10 and later, a copy of the watcher under `/var/lib/webosbrew/homechooser/boot`. Both were written when the app was first opened, and only the watcher removes them at an uninstall, which runs only while a launcher is chosen. The bus files now exist only while a launcher is chosen, and the copy only with the boot entry that uses it. Opening the new version removes what an earlier one left, if no launcher is chosen.
+
 ## [0.3.0] - 2026-11-24
 
 ### Added

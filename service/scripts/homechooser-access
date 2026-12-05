@@ -10,6 +10,7 @@ PIDOF=${HOMECHOOSER_PIDOF:-pidof}
 # Who runs this: Home Chooser's service (the settings app's accessApply) or the boot entry/watcher.
 PARENT_EXE=${HOMECHOOSER_PARENT_EXE:-$(readlink "/proc/$PPID/exe" 2>/dev/null || :)}
 RELEASE_FILE=${HOMECHOOSER_RELEASE_FILE:-/etc/starfish-release}
+CHOICE=${HOMECHOOSER_CHOICE:-/var/lib/webosbrew/homechooser/home}
 changed=0
 major=$(major_version)
 # The launcher API methods, each with the LG access group that admits apps to it on 11+ (query: the
@@ -83,7 +84,10 @@ for root in $ROOTS; do
     api=$root/api-permissions.d/org.webosbrew.homechooser.launcher.api.json
     # webOS 4.0 and 4.5 only: the Uninstall alert's button is called by Surface Manager, whose only group there is
     # `private` (client-permissions.d/compat.perm.json). One method is granted to that group, in a manifest of its own:
-    # the hub skips a manifest it has already loaded, so the installer's one cannot take a new file.
+    # the hub skips a manifest it has already loaded, so the installer's one cannot take a new file. The installer
+    # removes only the files its own manifest lists, so these two outlive an uninstall unless the watcher removes
+    # them: they exist only while a launcher is chosen (only the chosen launcher may call uninstallApp), which is
+    # when a watcher runs.
     confirm_api=$root/api-permissions.d/org.webosbrew.homechooser.confirm.api.json
     confirm_manifest=$root/manifests.d/org.webosbrew.homechooser.confirm.json
     if [ "$action" = status ]; then
@@ -107,7 +111,7 @@ for root in $ROOTS; do
             # A service registered before the change keeps its old groups: tell the caller to restart it.
             [ "$major" -lt 11 ] || [ "$(cat "$api")" = "$before" ] || restart=1
             add_entry apiPermissionFiles "$api"
-            if [ "$major" -ge 1 ] && [ "$major" -lt 5 ]; then
+            if [ "$major" -ge 1 ] && [ "$major" -lt 5 ] && [ -s "$CHOICE" ]; then
                 before=$(cat "$confirm_api" 2>/dev/null || :)
                 write_changed "$confirm_api" "{\"private\":[\"$SERVICE_ID/uninstallConfirmed\"]}"
                 write_changed "$confirm_manifest" "{\"id\":\"org.webosbrew.homechooser.confirm\",\"version\":\"1.0.0\",\"apiPermissionFiles\":[\"$confirm_api\"]}"

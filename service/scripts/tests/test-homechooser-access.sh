@@ -12,7 +12,7 @@ export HOMECHOOSER_RELEASE_FILE="$T/starfish-release" HOMECHOOSER_LS_CONTROL="$T
 export HOMECHOOSER_PARENT_EXE=/media/developer/apps/usr/palm/services/org.webosbrew.homechooser.service/homechooser-service
 printf '#!/bin/sh\n[ "$1" = homechooser-service ] && cat "%s/pids" 2>/dev/null\n' "$T" > "$T/pidof"
 chmod +x "$T/pidof"
-export HOMECHOOSER_PIDOF="$T/pidof" HOMECHOOSER_RESTART_MARK="$T/pending"
+export HOMECHOOSER_PIDOF="$T/pidof" HOMECHOOSER_RESTART_MARK="$T/pending" HOMECHOOSER_CHOICE="$T/home"
 printf '#!/bin/sh\necho "$*" >> "%s/scans"\n' "$T" > "$T/control"
 chmod +x "$T/control"
 for root in "$T/dev" "$T/system"; do
@@ -145,7 +145,23 @@ mv "$T/dev-manifest" "$T/dev/manifests.d/org.webosbrew.homechooser.json"
 run remove
 verify removed
 # webOS 4.0 and 4.5: one method for Surface Manager's group (private), in a manifest of its own; later releases never have it.
+# Only while a launcher is chosen: the installer does not remove this manifest, and without a choice no watcher runs to.
+confirm_absent() {
+    for f in api-permissions.d/org.webosbrew.homechooser.confirm.api.json manifests.d/org.webosbrew.homechooser.confirm.json; do
+        [ ! -f "$T/dev/$f" ] && [ ! -f "$T/system/$f" ] || { echo "$1: $f is there"; exit 1; }
+    done
+}
 echo 'Rockhopper release 4.10.2-29 (goldilocks2-grampians)' > "$T/starfish-release"
+rm -f "$T/home"
+before=$(wc -l < "$T/scans")
+run apply > "$T/out"
+confirm_absent 'no choice'
+if grep -q restart-service "$T/out"; then exit 1; fi
+[ "$(wc -l < "$T/scans")" -eq $((before + 1)) ] # the launcher API file
+: > "$T/home"
+run apply > /dev/null
+confirm_absent 'an empty choice file'
+echo org.example.launcher > "$T/home"
 before=$(wc -l < "$T/scans")
 run apply > "$T/out"
 grep -qx restart-service "$T/out"
@@ -163,18 +179,23 @@ PY3
 run apply > "$T/out"
 if grep -q restart-service "$T/out"; then exit 1; fi
 [ "$(wc -l < "$T/scans")" -eq $((before + 1)) ]
+# LG Home chosen again: the next apply (the app's, the watcher's) removes them, with no service restart.
+rm -f "$T/home"
+before=$(wc -l < "$T/scans")
+run apply > "$T/out"
+confirm_absent 'choice removed'
+if grep -q restart-service "$T/out"; then exit 1; fi
+[ "$(wc -l < "$T/scans")" -eq $((before + 1)) ]
+echo org.example.launcher > "$T/home"
+run apply > /dev/null
 echo 'Rockhopper release 10.3.1-1 (ponytail-ponytail)' > "$T/starfish-release"
 run apply
-for f in api-permissions.d/org.webosbrew.homechooser.confirm.api.json manifests.d/org.webosbrew.homechooser.confirm.json; do
-    [ ! -f "$T/dev/$f" ] && [ ! -f "$T/system/$f" ]
-done
+confirm_absent '10.x'
 echo 'Rockhopper release 4.4.3-22 (goldilocks-gorongosa)' > "$T/starfish-release"
 run apply > /dev/null
 [ -f "$T/system/manifests.d/org.webosbrew.homechooser.confirm.json" ]
 run remove
-for f in api-permissions.d/org.webosbrew.homechooser.confirm.api.json manifests.d/org.webosbrew.homechooser.confirm.json; do
-    [ ! -f "$T/dev/$f" ] && [ ! -f "$T/system/$f" ]
-done
+confirm_absent 'remove'
 verify removed
 if run bogus > /dev/null 2>&1; then exit 1; fi
 echo "access: all checks passed ($SH)"
