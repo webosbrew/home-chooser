@@ -57,6 +57,13 @@ for major in 4 5 6 7 8 9 10 11 12; do
     done
     $SH "$HERE/homechooser" watch
     [ ! -e "$T/boot" ] || { echo "major $major: orphan boot copy kept"; exit 1; }
+    # its parent (the state directory) goes with it when empty, and stays when not
+    mkdir -p "$T/state/boot" && touch "$T/state/other"
+    HOMECHOOSER_BOOT_DIR="$T/state/boot" $SH "$HERE/homechooser" watch
+    [ ! -e "$T/state/boot" ] && [ -f "$T/state/other" ] || { echo "major $major: state directory handling"; exit 1; }
+    rm "$T/state/other"; mkdir "$T/state/boot"
+    HOMECHOOSER_BOOT_DIR="$T/state/boot" $SH "$HERE/homechooser" watch
+    [ ! -e "$T/state" ] || { echo "major $major: empty state directory kept"; exit 1; }
     $SH "$HERE/homechooser" stage
     if [ "$major" -ge 6 ] && [ "$major" -le 9 ]; then
         [ ! -e "$T/boot" ]

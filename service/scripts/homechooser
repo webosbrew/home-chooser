@@ -121,6 +121,7 @@ if [ -x "$BINARY" ]; then
         stage_boot || exit 1
     elif [ ! -e "$CHOICE" ] && [ ! -e "$HOMEKEY_FLAG" ]; then
         rm -rf "$BOOT_DIR"
+        rmdir "$(dirname "$BOOT_DIR")" 2>/dev/null # the state directory, only when nothing else is in it
     fi
     if [ "${major:-0}" -lt 6 ] || [ "${major:-0}" -gt 9 ]; then
         if [ -z "$1" ]; then
