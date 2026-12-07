@@ -134,7 +134,7 @@ void key_follow(HCWatch *w, const char *text)
     w->key_last = now; w->key_reapplies++; w->key_logged = FALSE;
     watch_log(w, "Home key: configd put the stock keyFilters back, applying the filter again (%u)", w->key_reapplies);
     key_refresh(w, FALSE);
-    gate_sync(w);
+    gate_sync(w); direct_sync(w);
 }
 static gboolean remove_home(HCWatch *w)
 {
@@ -191,6 +191,7 @@ static void restore_all(HCWatch *w)
     if (!revert_platform(w)) { hc_watch_stop(w, 1, "could not restore stock Home, restore pending"); return; }
     if (key_refresh(w, TRUE)) { hc_watch_stop(w, 1, "could not restore stock keyFilters, restore pending"); return; }
     if (gate_apply(w, NULL)) { hc_watch_stop(w, 1, "could not remove the home gate, restore pending"); return; }
+    direct_apply(w, NULL);
     if (w->status >= 0) return;
     memory_undo(w); /* best effort: a memchute that keeps a launcher exempt is no reason to hold the uninstall */
     const char *names[] = {"home", "previous", "stock", "keep-launcher", "keep-launcher.tmp", "keep-restart", "keep-restart.tmp", "memorymanager-conf.json", "memorymanager-conf.json.tmp", "homekey", "hook", "hook-stale", "boot", "keyfilters-stock.json", "keyfilter.lock", "override", NULL};
@@ -236,7 +237,7 @@ void check_apps(HCWatch *w, char why)
             g_free(w->missing); w->missing = g_strdup(want);
             revert_platform(w); key_refresh(w, TRUE);
             g_clear_pointer(&w->baked, g_free);
-            gate_sync(w); /* 6-9: stock Home is the real binary again, before the wait below */
+            gate_sync(w); direct_sync(w); /* 6-9: stock Home is the real binary again, before the wait below */
         }
         check_hc(w);
         if (w->status >= 0) goto done;
@@ -258,7 +259,7 @@ void check_apps(HCWatch *w, char why)
     if (w->missing) memory_undo(w); else memory_follow(w, want, why == 's' || why == 'T');
     preload_follow(w, want, why);
     if (why != 'T') close_foreground(w);
-    gate_sync(w);
+    gate_sync(w); direct_sync(w);
 done:
     g_free(want);
 }

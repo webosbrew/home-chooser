@@ -57,6 +57,28 @@ validation. The client and the demo are ES5; lint them with the app's ESLint:
 `app/node_modules/@enact/cli/node_modules/.bin/eslint --no-eslintrc -c api/tools/eslint-es5.json api/client/*.js examples/web-launcher/*.js`
 (after `npm ci` in `app/`).
 
+## Direct Home launch prototype
+
+The ARM test for [issue #1](https://github.com/rp1231/home-chooser/issues/1) loads an
+interposer into a test application manager. It checks that the original launch
+callback receives the selected launcher ID, the original caller and parameters,
+and the stock request when the selection is unavailable.
+
+```sh
+cmake -S service/test -B build/service-sam-test -DSDK=/path/to/sdk -DKEYFILTER_ROOTFS=/path/to/rootfs
+cmake --build build/service-sam-test
+ctest --test-dir build/service-sam-test -R '^test-sam-hook$' --output-on-failure
+```
+
+The QEMU build produces `arm/libhomechooser-sam-hook.so` from the
+`homechooser-sam-hook` target and runs the test with the fake LS2 interposer.
+The prototype records route decisions in syslog at `LOG_INFO` with the
+`HomeChooser DIRECT_HOME_LAUNCH` prefix. On webOS 26 build `11.0.0-6604`,
+SAM starts before writable Home Chooser state and the Homebrew Channel boot
+hook are available. Automatic activation and actual
+Punktfunk playback remain unverified. The app package and boot script leave SAM
+startup alone.
+
 ## App build, build variables and version
 
 ```

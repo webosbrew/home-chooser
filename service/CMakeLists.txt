@@ -58,7 +58,7 @@ set(SERVICE_SOURCES src/main.c src/apps.c src/bootlink.c src/notify.c
 	src/service/main.c src/service/reply.c src/service/files.c src/service/call.c
 	src/service/run.c src/service/launcher.c src/service/catalog.c src/service/subscribe.c
 	src/service/system.c src/service/revive-glue.c src/luna-child.c)
-set(WATCHER_SOURCES src/watcher/core.c src/watcher/record.c src/watcher/restore.c src/watcher/preload.c src/watcher/notify.c src/watcher/gate.c src/watcher/input.c src/watcher/previous.c src/watcher/memory.c)
+set(WATCHER_SOURCES src/watcher/core.c src/watcher/record.c src/watcher/restore.c src/watcher/preload.c src/watcher/notify.c src/watcher/gate.c src/watcher/direct.c src/watcher/input.c src/watcher/previous.c src/watcher/memory.c)
 set(DAEMON_SOURCES src/daemon-main.c src/homekey-main.c src/luna-child.c src/watcher/main.c ${WATCHER_SOURCES})
 set(GATE_LIB_SOURCES src/gate/decide.c src/gate/run.c)
 set(GATE_SOURCES src/gate/main.c ${GATE_LIB_SOURCES})
@@ -78,6 +78,14 @@ hc_binary(homechooser-service SOURCES ${SERVICE_SOURCES} LIBS ${LIBS})
 hc_binary(homechooser-daemon SOURCES ${DAEMON_SOURCES} LIBS ${DAEMON_LIBS})
 # SAM runs this as com.webos.app.home on 6-9 (docs/home-gate.md); luna-send children only.
 hc_binary(homechooser-home-gate SOURCES ${GATE_SOURCES} LIBS ${DAEMON_LIBS})
+
+set(SAM_HOOK_SOURCES src/sam-hook.c src/json.c src/policy.c)
+# SAM pre-launch direct Home redirect on webOS 11+ (issue #1).
+add_library(homechooser-sam-hook SHARED ${SAM_HOOK_SOURCES})
+set_target_properties(homechooser-sam-hook PROPERTIES C_VISIBILITY_PRESET hidden)
+target_link_libraries(homechooser-sam-hook PRIVATE luna-service2 pbnjson_c glib-2.0 ${CMAKE_DL_LIBS})
+add_custom_command(TARGET homechooser-sam-hook POST_BUILD
+	COMMAND "${CMAKE_STRIP}" "$<TARGET_FILE:homechooser-sam-hook>" VERBATIM)
 
 # ARM test programs, run under qemu by the host test project (service/test); not built by default.
 function(hc_test_program name)
@@ -117,6 +125,16 @@ hc_test_program(test-launcher-subscribe
 		src/fs.c src/policy.c src/nameowner.c
 	LIBS ${DAEMON_LIBS})
 target_link_options(test-launcher-subscribe PRIVATE "LINKER:--wrap=run_argv,--wrap=geteuid,--wrap=read_choice")
+
+# A fake SAM dispatches the registered LS2 callbacks. Run it with the real interposer loaded.
+add_library(fake-sam-ls2 SHARED EXCLUDE_FROM_ALL test/fake-sam-ls2.c)
+add_library(test-sam-interposer SHARED EXCLUDE_FROM_ALL ${SAM_HOOK_SOURCES})
+set_target_properties(test-sam-interposer PROPERTIES C_VISIBILITY_PRESET hidden)
+target_compile_definitions(test-sam-interposer PRIVATE HC_SAM_STATE_DIR="state" HC_SAM_RUNTIME_DIR="state"
+	HC_SAM_APP_ROOTS="apps" HC_SAM_TEST_OWNER)
+target_link_libraries(test-sam-interposer PRIVATE fake-sam-ls2 pbnjson_c glib-2.0 ${CMAKE_DL_LIBS})
+hc_test_program(test-sam-hook SOURCES test/test-sam-hook.c src/json.c LIBS fake-sam-ls2 pbnjson_c glib-2.0)
+add_dependencies(test-sam-hook test-sam-interposer homechooser-sam-hook)
 
 set(check_abi sh "${CMAKE_CURRENT_SOURCE_DIR}/test/check-abi.sh")
 set(service "$<TARGET_FILE:homechooser-service>")

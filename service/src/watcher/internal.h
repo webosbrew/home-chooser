@@ -107,6 +107,8 @@ int gate_apply(HCWatch *w, const char *choice);
 /* After the previous-launcher hold: the stock Home close it kept waiting, if still wanted. */
 void gate_resume(HCWatch *w);
 void gate_sync(HCWatch *w);
+void direct_apply(HCWatch *w, const char *choice);
+void direct_sync(HCWatch *w);
 /* 6-9, overlay launcher: the foreground (`front`, NULL asks SAM) may now allow the deferred stock Home close. */
 void gate_front(HCWatch *w, const char *front);
 /* preload.c: the rule shared by the 10+ and 6-9 closes for an overlay launcher, see its comment. */

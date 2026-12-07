@@ -14,6 +14,7 @@
 #   test-launcher-contract  the real launcher API handlers on a fake hub, against api/launcher-v1.openrpc.json
 #                      (ARM program test-launcher-contract, driven by launcher-spec.py)
 #   test-launcher-subscribe  the launcher list subscriptions: real upstream children, fake luna-send, fake hub
+#   test-sam-hook     the ARM SAM interposer loaded into a fake SAM using the LS2 callback interface
 #   test-launcher-spec the launcher API description against the OpenRPC meta-schema (python3 only)
 #   test-launcher-doc  docs/launcher-api.md's methods and errorCode lists against the spec (python3 only)
 #   test-launcher-client     api/client is what api/tools/gen-client.py makes from the spec (python3 only)
@@ -103,7 +104,7 @@ endif()
 include(ExternalProject)
 set(arm "${CMAKE_CURRENT_BINARY_DIR}/arm")
 set(programs test-homekey test-homekey40 test-fwupdate test-watcher test-watcher-luna test-gate test-gate-mount test-launcher-contract
-	test-launcher-subscribe)
+	test-launcher-subscribe test-sam-hook)
 set(cache_args -DSDK:PATH=${SDK} -DSYSROOT:PATH=${SYSROOT} -DCROSS:STRING=${CROSS})
 foreach(name VERSION EXTRA_CFLAGS)
 	if(NOT "${${name}}" STREQUAL "")
@@ -117,7 +118,7 @@ ExternalProject_Add(arm-programs
 	CMAKE_CACHE_ARGS ${cache_args}
 	BUILD_COMMAND "${CMAKE_COMMAND}" --build "${arm}" --target ${programs}
 	BUILD_ALWAYS ON
-	BUILD_BYPRODUCTS ${byproducts}
+	BUILD_BYPRODUCTS ${byproducts} "${arm}/libhomechooser-sam-hook.so" "${arm}/libtest-sam-interposer.so"
 	INSTALL_COMMAND "")
 
 set(qemu "${QEMU_ARM}" -L "${KEYFILTER_ROOTFS}")
@@ -152,7 +153,9 @@ add_test(NAME test-gate-mount COMMAND ${qemu} "${arm}/test-gate-mount" "${work}/
 add_test(NAME test-launcher-contract COMMAND ${launcher_spec} contract "${api}/launcher-v1.openrpc.json" "${launcher_cases}"
 	"${arm}/test-launcher-contract" "${work}/launcher-contract-test" ${qemu})
 add_test(NAME test-launcher-subscribe COMMAND ${qemu} "${arm}/test-launcher-subscribe" "${work}/launcher-subscribe-test" "${fake_luna_send}")
+add_test(NAME test-sam-hook COMMAND ${qemu} -E "LD_PRELOAD=${arm}/libtest-sam-interposer.so" "${arm}/test-sam-hook")
 set_tests_properties(test-homekey test-homekey40 test-fwupdate test-watcher test-gate test-gate-mount test-launcher-contract test-launcher-subscribe PROPERTIES FIXTURES_REQUIRED scratch)
+set_tests_properties(test-sam-hook PROPERTIES TIMEOUT 30)
 set_tests_properties(test-watcher-luna PROPERTIES FIXTURES_REQUIRED "scratch;runtime-image")
 # The two watcher programs share watcher-test; never run them at once.
 set_tests_properties(test-watcher test-watcher-luna watcher-runtime-image PROPERTIES RESOURCE_LOCK watcher-test)
