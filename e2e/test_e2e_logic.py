@@ -2803,7 +2803,7 @@ class HostInput(unittest.TestCase):
         self.assertEqual(sum(c[:2] == ('remote', 'layout') for c in calls), 1)
         self.assertEqual([c[3] for c in calls[1:]],
                          ['ENTER', 'ENTER', 'BACK', 'HOME', 'UP', 'DOWN', 'LEFT', 'RIGHT', *'0123456789'])
-        self.assertTrue(all(c[-2:] == ('--hold', '150') for c in calls[1:]))
+        self.assertTrue(all(c[-2:] == ('--hold', '150ms') for c in calls[1:]))
         host.mode = 'local'
         self.assertEqual(host.remote_target('vm'), 'local/vm')
 
