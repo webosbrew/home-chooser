@@ -238,9 +238,12 @@ class PanelSteps:
         visibly on screen. The inspector selects the page by Home Chooser's app id; use that page's
         dialog DOM as the ownership check, then verify directional focus movement before OK.
         """
-        page = self.insp._page() if self.insp else None
         ui = self.ui() or {}
-        ps = self.page_state() or {}
+        # A cold page on 6.x can answer the inspector's first evaluate with nothing (focus and visibility unread):
+        # look for up to 10 s before calling the dialog not ours (matrix runs of 2026-12-18, w21a-kisscurl).
+        ps = self.wait(lambda: (lambda x: x if x and x.get('focus') is True and x.get('visibility') == 'visible' else None)(
+            self.page_state()), 10, 1) or self.page_state() or {}
+        page = self.insp._page() if self.insp else None
         title = ui.get('dialog') or ''
         matches = title == dialog if not dialog.endswith('*') else title.startswith(dialog[:-1])
         ok = bool(page and APP_ID in page.get('url', '') and APP_ID in (ps.get('href') or '') and matches
