@@ -972,6 +972,18 @@ static void test_previous(void) {
     CHECK("P08 merged and held again", f->w->prev_hold && f->w->prev_ids->len == 2);
     life(f, HC_APP_ID, "close"); CHECK("P08 old launcher in front: only the other closed", count_of(f->closed, "older.home") == 1 && !count_of(f->closed, "old.home"));
     front(f, "my.home"); CHECK("P08 both once", count_of(f->closed, "older.home") == 1 && count_of(f->closed, "old.home") == 1); teardown(f);
+    /* P08b: a change with the very same mtime as our own last save (the kernel's clock is coarse) is still read. */
+    f = switch_setup(9, "my.home", "old.home\n", "old.home"); start(f); life(f, HC_APP_ID, "close");
+    {
+        struct stat st; char *pf = previous_file(f);
+        CHECK("P08b stat", !stat(pf, &st));
+        struct timeval tv[2] = {{st.st_atime, 0}, {st.st_mtim.tv_sec, st.st_mtim.tv_nsec / 1000}};
+        file(pf, "older.home\n");
+        CHECK("P08b same mtime", !utimes(pf, tv));
+        settings(f, "{\"home\":\"my.home\"}");
+        CHECK("P08b read although mtime is unchanged", f->w->prev_hold && f->w->prev_ids->len == 2);
+    }
+    teardown(f);
     /* P09: LG Home chosen again (no choice): the watcher stays only to close, then exits. */
     for (int major = 5; major <= 12; major++) {
         f = switch_setup(major, NULL, "old.home\n", "old.home"); record(f, "{\"home\":\"com.webos.app.home\"}");
