@@ -120,8 +120,12 @@ ExternalProject_Add(arm-programs
 	BUILD_BYPRODUCTS ${byproducts}
 	INSTALL_COMMAND "")
 
-# Every qemu test runs through isolate.sh (no network, no /run, files read-only but ${work}; skipped when it
-# cannot isolate): the guest's systemctl must never reach this machine's D-Bus. docs/build.md.
+# Every qemu test runs through isolate.sh (bubblewrap: no network, no /run, files read-only but ${work}): the
+# guest's systemctl must never reach this machine's D-Bus. bubblewrap is required. docs/build.md.
+find_program(BWRAP bwrap)
+if(NOT BWRAP)
+	message(FATAL_ERROR "bubblewrap (bwrap) not found: the qemu service tests run isolated and need it (apt install bubblewrap), or -DQEMU_TESTS=OFF")
+endif()
 set(isolate "${CMAKE_CURRENT_SOURCE_DIR}/isolate.sh" "${work}")
 set(qemu ${isolate} "${QEMU_ARM}" -L "${KEYFILTER_ROOTFS}")
 set(system_ui "${KEYFILTER_ROOTFS}/usr/lib/qml/KeyFilters/systemUi.js")
@@ -162,6 +166,3 @@ set_tests_properties(test-homekey test-homekey40 test-fwupdate test-watcher test
 set_tests_properties(test-watcher-luna PROPERTIES FIXTURES_REQUIRED "scratch;runtime-image")
 # The two watcher programs share watcher-test; never run them at once.
 set_tests_properties(test-watcher test-watcher-luna watcher-runtime-image PROPERTIES RESOURCE_LOCK watcher-test)
-# isolate.sh exits 77 when it can neither use bubblewrap nor unshare: a skip, not a failure (and never an unisolated run).
-get_property(hc_all_tests DIRECTORY PROPERTY TESTS)
-set_tests_properties(${hc_all_tests} PROPERTIES SKIP_RETURN_CODE 77)
