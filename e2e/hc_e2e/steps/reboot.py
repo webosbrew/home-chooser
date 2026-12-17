@@ -301,7 +301,9 @@ class RebootSteps:
         """The former cache scenario now verifies JS-only activation after boot."""
         self.after_boot_checks('native live-filter boot')
         rc, out = self.dev.sh('test ! -d /var/lib/webosbrew/homechooser/hook && echo no-cache; '
-                              'test ! -e /var/preferences/configd_factory_db.json && echo no-factory-db')
-        self.rec.check('no boot cache and no persistent configd override',
-                       rc == 0 and 'no-cache' in out and 'no-factory-db' in out, out)
+                              '! grep -qs keyFilters /var/preferences/configd_factory_db.json && echo no-keyfilters-override')
+        # Only the keyFilters key matters: the file also holds other persistent values, such as the keepAliveApps
+        # bookkeeping an earlier run of the Keep open setting leaves on an image (docs/service.md, Keep open).
+        self.rec.check('no boot cache and no persistent configd keyFilters override',
+                       rc == 0 and 'no-cache' in out and 'no-keyfilters-override' in out, out)
         self.home_press(self.launcher, 'native-filter-home')
