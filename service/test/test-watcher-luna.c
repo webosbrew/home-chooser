@@ -130,6 +130,12 @@ static void test_client(void) {
     char *s=hc_luna_call(SETTINGS "getSystemSettings",RECORD_GET,2,c);CHECK("bounded reply",s&&strstr(s,"true"));g_free(s);
     CHECK("allowlist rejects",hc_luna_call("luna://bad/method","{}",1,c)==NULL);
     s=hc_luna_call(HC_LAST_INPUT_URI,HC_LAST_INPUT_PAYLOAD,2,c);CHECK("allowlist has eim getLastInput",s&&strstr(s,"true"));g_free(s);
+    {   /* W21: another component took over SIGCHLD (a GLib child watch, the bus library): a one-shot still ends, from its exit being polled */
+        struct sigaction dfl={0},ours;sigemptyset(&dfl.sa_mask);dfl.sa_handler=SIG_DFL;sigaction(SIGCHLD,&dfl,&ours);
+        gint64 t0=g_get_monotonic_time();s=hc_luna_call(SETTINGS "getSystemSettings",RECORD_GET,5,c);
+        CHECK("W21 one-shot ends without SIGCHLD",s&&strstr(s,"true")&&g_get_monotonic_time()-t0<2*G_USEC_PER_SEC);g_free(s);
+        sigaction(SIGCHLD,&ours,NULL);CHECK("W21 one-shot reaped",no_children());
+    }
     const char *tests[]={"garbage","no-newline","false","fail"};
     for(unsigned i=0;i<G_N_ELEMENTS(tests);i++) {
         char *payload=g_strdup_printf("{\"test\":\"%s\"}",tests[i]);s=hc_luna_call(SAM "getAppInfo",payload,2,c);
