@@ -120,7 +120,10 @@ ExternalProject_Add(arm-programs
 	BUILD_BYPRODUCTS ${byproducts}
 	INSTALL_COMMAND "")
 
-set(qemu "${QEMU_ARM}" -L "${KEYFILTER_ROOTFS}")
+# Every qemu test runs through isolate.sh (no network, no /run, files read-only but ${work}; skipped when it
+# cannot isolate): the guest's systemctl must never reach this machine's D-Bus. docs/build.md.
+set(isolate "${CMAKE_CURRENT_SOURCE_DIR}/isolate.sh" "${work}")
+set(qemu ${isolate} "${QEMU_ARM}" -L "${KEYFILTER_ROOTFS}")
 set(system_ui "${KEYFILTER_ROOTFS}/usr/lib/qml/KeyFilters/systemUi.js")
 set(fake_luna_send "${CMAKE_CURRENT_SOURCE_DIR}/fake-luna-send.py")
 
@@ -128,6 +131,9 @@ set(fake_luna_send "${CMAKE_CURRENT_SOURCE_DIR}/fake-luna-send.py")
 add_test(NAME watcher-runtime-image COMMAND "${CMAKE_COMMAND}" -E copy "${arm}/test-watcher-luna" "${work}/watcher-test/runtime-image")
 set_tests_properties(watcher-runtime-image PROPERTIES FIXTURES_SETUP runtime-image FIXTURES_REQUIRED scratch)
 
+# The isolation itself: no system bus socket, no network, no write outside ${work}.
+add_test(NAME test-isolation COMMAND ${isolate} "${CMAKE_CURRENT_SOURCE_DIR}/isolation-check.sh" "${work}")
+set_tests_properties(test-isolation PROPERTIES FIXTURES_REQUIRED scratch)
 add_test(NAME test-homekey COMMAND ${qemu} "${arm}/test-homekey" "${work}/keyfilter-test" "${system_ui}")
 # webOS 4.0: the filter entry inserted before handleSystemKeys; the real 4.0, 4.5 and 6-9 systemUi.js files tell the modes apart (skipped when absent).
 set(fw40 "${FIRMWARES}/05.50.70.01-HE_DTV_W18R_AFAAABAA/rootfs/usr/lib/qt5/qml/KeyFilters/systemUi.js")
@@ -156,3 +162,6 @@ set_tests_properties(test-homekey test-homekey40 test-fwupdate test-watcher test
 set_tests_properties(test-watcher-luna PROPERTIES FIXTURES_REQUIRED "scratch;runtime-image")
 # The two watcher programs share watcher-test; never run them at once.
 set_tests_properties(test-watcher test-watcher-luna watcher-runtime-image PROPERTIES RESOURCE_LOCK watcher-test)
+# isolate.sh exits 77 when it can neither use bubblewrap nor unshare: a skip, not a failure (and never an unisolated run).
+get_property(hc_all_tests DIRECTORY PROPERTY TESTS)
+set_tests_properties(${hc_all_tests} PROPERTIES SKIP_RETURN_CODE 77)
