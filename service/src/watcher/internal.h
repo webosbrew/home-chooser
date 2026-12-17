@@ -32,6 +32,7 @@ struct HCWatch {
     unsigned streak;
     int preload_state; /* 0 unknown, 1 on, 2 off */
     gboolean preload_ready;
+    gboolean preload_off_sent; /* setPreloadPolicy isEnabled=false is the last policy call and it succeeded */
     unsigned preload_source, preload_attempts, preload_generation;
     GMainLoop *waiting;
     gboolean gate_active, gate_released, gate_pending; /* pending: stock Home close unconfirmed */
@@ -103,6 +104,7 @@ void check_hc(HCWatch *w);
 void repair_leftover(HCWatch *w);
 void preload_sync(HCWatch *w, int state, char why);
 void preload_follow(HCWatch *w, const char *id, char why);
+void preload_reapply(HCWatch *w);
 void close_foreground(HCWatch *w);
 int gate_apply(HCWatch *w, const char *choice);
 /* After the previous-launcher hold: the stock Home close it kept waiting, if still wanted. */

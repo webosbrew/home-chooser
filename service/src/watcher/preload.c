@@ -13,6 +13,7 @@ static gboolean preload_set(HCWatch *w, gboolean on)
     jobject_set(p, key_buf("application"), app);
     jvalue_ref r = watch_call(w, PRELOAD "setPreloadPolicy", jvalue_stringify(p), 5);
     gboolean ok = reply_ok(r);
+    w->preload_off_sent = ok && !on; /* what the preload manager holds now, as far as we know */
     watch_log(w, "setPreloadPolicy %s isEnabled=%s: %s", STOCK, on ? "true" : "false", r ? jvalue_stringify(r) : "no reply");
     j_release(&r); j_release(&p); return ok;
 }
@@ -69,6 +70,18 @@ void preload_sync(HCWatch *w, int state, char why)
         if (w->preload_attempts < w->c.preload_tries)
             w->preload_source = g_timeout_add(w->c.preload_retry_ms, boot_attempt, w);
     }
+}
+/* The preload manager forgets the policy when memchute restarts (measured on 10.3.1: isEnabled back to true within
+ * seconds, and LG Home preloaded again), so a restart after the policy went out sends it again. */
+void preload_reapply(HCWatch *w)
+{
+    if (!w->c.preload || w->major < 6 || w->preload_state != 2 || !w->preload_off_sent || w->status >= 0) return;
+    char *choice = watch_choice(w); /* an undo's restart comes before the policy goes back on: nothing to send */
+    gboolean stock = !choice || stock_id(choice);
+    g_free(choice);
+    if (stock) return;
+    watch_log(w, "memchute restarted: the preload manager is told again that LG Home is not preloaded");
+    preload_set(w, FALSE);
 }
 void preload_follow(HCWatch *w, const char *id, char why)
 {
