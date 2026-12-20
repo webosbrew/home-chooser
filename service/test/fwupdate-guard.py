@@ -12,26 +12,20 @@ import os, re, shutil, subprocess, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parents[1]
 JS = 'usr/lib/qml/KeyFilters/systemUi.js'
 
 def sources():
     env = dict(os.environ)
     home = Path.home()
     env.setdefault('OPENHOUSE_FIRMWARES', str(home / 'Projects/webos-firmwares'))
-    env.setdefault('OPENHOUSE_HYPERVISOR', str(home / 'Projects/webos-hypervisor'))
-    env.setdefault('OPENHOUSE_STOCK_COPIES', str(REPO / 'scratch/hk-universal/rw/stock'))
-    env.setdefault('OPENHOUSE_WEBOS71', str(home / 'Temp/webos-7.1.0'))
     out = {}
     lines = (HERE.parent / 'scripts/tests/corpus.tsv').read_text().splitlines()
     # Firmware that is not a 6-9 one: what the guard sees when an update moves to 10, or an unknown build.
-    lines.append('10.3.1-W22H\t10.3.1\tlive\t${OPENHOUSE_HYPERVISOR}/scratch/firmware/33.31.61.01-HE_DTV_W22H_AFABJAPU/rootfs')
+    lines.append('10.3.1-W22H\t10.3.1\tcopy\t${OPENHOUSE_FIRMWARES}/systemui/10.3.1-W22H')
     for line in lines:
         if not line or line.startswith('#'): continue
         name, version, _kind, root = line.split('\t')
         path = Path(re.sub(r'\$\{(\w+)\}', lambda m: env[m[1]], root)) / JS
-        if not path.is_file():  # 6.3.1 is only kept as a stock copy
-            path = Path(env['OPENHOUSE_STOCK_COPIES']) / name / JS
         if path.is_file(): out[name] = (version, path)
     return out
 
@@ -43,6 +37,8 @@ REAL = [
     ('6.6.0 -> 7.4.0 (NMRM branch)',            [('6.6.0', 'R', '6.6.0-12-W21U'), ('7.4.0', 'R', '7.4.0-W22O')]),
     ('7.1.0 -> 7.4.0',                          [('7.1.0', 'R', '7.1.0-tmp'), ('7.4.0', 'R', '7.4.0-W22O')]),
     ('7.4.0 -> 8.3.0, W22O 04.40.93 -> 13.30.56 (the VM firmware-update pair)', [('7.4.0', 'R', '7.4.0-W22O'), ('8.3.0', 'R', '8.3.0-2301-W22O')]),
+    ('7.3.0 -> 7.4.0 (launchType added to the NMRM branch)', [('7.3.0', 'R', '7.3.0-14-W22P'), ('7.4.0', 'R', '7.4.0-W22O')]),
+    ('6.4.2 -> 9.2.2, N21D (checkLaunch only)', [('6.4.2', 'R', '6.4.2-N21D'), ('9.2.2', 'R', '9.2.2-5201-N21D')]),
     ('7.4.0 -> 7.6.0 (HOME_APP_ID appears)',    [('7.4.0', 'R', '7.4.0-W22O'), ('7.6.0', 'R', '7.6.0-18-W22H')]),
     ('7.6.0 build 18 -> 19 (same file)',        [('7.6.0', 'R', '7.6.0-18-W22H'), ('7.6.0', 'R', '7.6.0-19-W22P')]),
     ('7.6.0 -> 8.3.0 (S23Z)',                   [('7.6.0', 'R', '7.6.0-19-W22P'), ('8.3.0', 'R', '8.3.0-1063-S23Z')]),

@@ -12,9 +12,6 @@ REPO = HERE.parents[2]
 def corpus():
     env = dict(os.environ)
     env.setdefault('OPENHOUSE_FIRMWARES', str(Path.home() / 'Projects/webos-firmwares'))
-    env.setdefault('OPENHOUSE_HYPERVISOR', str(Path.home() / 'Projects/webos-hypervisor'))
-    env.setdefault('OPENHOUSE_STOCK_COPIES', str(REPO / 'scratch/hk-universal/rw/stock'))
-    env.setdefault('OPENHOUSE_WEBOS71', str(Path.home() / 'Temp/webos-7.1.0'))
     for line in (HERE / 'corpus.tsv').read_text().splitlines():
         if not line or line.startswith('#'): continue
         name, version, kind, root = line.split('\t')
@@ -60,13 +57,14 @@ const code=process.argv[1]; for(const nmrm of [false,true]) for(const disabled o
             fn = stock[a:b]; tail = b'\n}\n'
             def withfn(text): return stock[:a] + text + stock[b:]
             for mutation in [stock.replace(b'function launchHomeApp(key)', b'function launchHomeApp(other)'),
-                             withfn(fn.replace(b'applicationManager.launch', b'applicationManager.newLaunch')),
+                             withfn(fn.replace(b'applicationManager.launch', b'applicationManager.newLaunch').replace(b'applicationManager.checkLaunch', b'applicationManager.newCheckLaunch')),
                              withfn(fn.replace(tail, b'\n    var h = "com.webos.app.home";\n}\n')),
                              withfn(fn.replace(tail, b'\n    applicationManager.closeApp("x");\n}\n')),
                              withfn(fn.replace(tail, b'\n    var h = HOME_APP_ID;\n}\n')),
                              withfn(fn.replace(tail, b"\n    var h = 'com.webos.app.home';\n}\n")),
                              withfn(fn.replace(b'applicationManager.launch(', b'other.launch(').replace(b'applicationManager.checkLaunch(', b'other.checkLaunch(').replace(b'"com.webos.app.home"', b'"x"')),
                              b'var HOME_APP_ID = \"other\";\n'+stock]:
+                assert mutation != stock, name  # a mutation that changes nothing tests nothing
                 js.write_bytes(mutation)
                 r = subprocess.run([binary, js, 'test.home'], capture_output=True)
                 assert r.returncode == 2 and not r.stdout, name
