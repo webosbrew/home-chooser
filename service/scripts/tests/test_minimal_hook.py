@@ -64,6 +64,7 @@ const code=process.argv[1]; for(const nmrm of [false,true]) for(const disabled o
                              withfn(fn.replace(tail, b'\n    var h = "com.webos.app.home";\n}\n')),
                              withfn(fn.replace(tail, b'\n    applicationManager.closeApp("x");\n}\n')),
                              withfn(fn.replace(tail, b'\n    var h = HOME_APP_ID;\n}\n')),
+                             withfn(fn.replace(tail, b"\n    var h = 'com.webos.app.home';\n}\n")),
                              withfn(fn.replace(b'applicationManager.launch(', b'other.launch(').replace(b'applicationManager.checkLaunch(', b'other.checkLaunch(').replace(b'"com.webos.app.home"', b'"x"')),
                              b'var HOME_APP_ID = \"other\";\n'+stock]:
                 js.write_bytes(mutation)
