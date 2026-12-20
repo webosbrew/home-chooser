@@ -1,0 +1,275 @@
+{
+  "width": 1280,
+  "height": 720,
+  "elements": [
+    {
+      "file": "/tmp/beanjar-elements-9w4953jc/screen.png",
+      "id": 0,
+      "key": "icon@393,373",
+      "kind": "icon",
+      "group": 0,
+      "x0": 393,
+      "y0": 373,
+      "x1": 495,
+      "y1": 392,
+      "score": 0.15500364,
+      "style": {
+        "background": "#665777",
+        "foreground": "#d5c9d2",
+        "contrast": 4.11,
+        "disabled": false,
+        "highlighted": false,
+        "focused": false
+      },
+      "box": [
+        393,
+        373,
+        495,
+        392
+      ],
+      "centre": [
+        444.0,
+        382.5
+      ],
+      "text": "",
+      "value": null,
+      "unit": ""
+    },
+    {
+      "file": "/tmp/beanjar-elements-9w4953jc/screen.png",
+      "id": 1,
+      "key": "icon@499,375",
+      "kind": "icon",
+      "group": 1,
+      "x0": 499,
+      "y0": 375,
+      "x1": 589,
+      "y1": 385,
+      "score": 0.31721172,
+      "style": {
+        "background": "#565479",
+        "foreground": "#c5c4d6",
+        "contrast": 4.16,
+        "disabled": false,
+        "highlighted": false,
+        "focused": false
+      },
+      "box": [
+        499,
+        375,
+        589,
+        385
+      ],
+      "centre": [
+        544.0,
+        380.0
+      ],
+      "text": "",
+      "value": null,
+      "unit": ""
+    },
+    {
+      "file": "/tmp/beanjar-elements-9w4953jc/screen.png",
+      "id": 2,
+      "key": "icon@602,378",
+      "kind": "icon",
+      "group": 3,
+      "x0": 602,
+      "y0": 378,
+      "x1": 693,
+      "y1": 389,
+      "score": 0.23010306,
+      "style": {
+        "background": "#67648a",
+        "foreground": "#d0cdde",
+        "contrast": 3.58,
+        "disabled": false,
+        "highlighted": false,
+        "focused": false
+      },
+      "box": [
+        602,
+        378,
+        693,
+        389
+      ],
+      "centre": [
+        647.5,
+        383.5
+      ],
+      "text": "",
+      "value": null,
+      "unit": ""
+    },
+    {
+      "file": "/tmp/beanjar-elements-9w4953jc/screen.png",
+      "id": 3,
+      "key": "icon@699,375",
+      "kind": "icon",
+      "group": 2,
+      "x0": 699,
+      "y0": 375,
+      "x1": 752,
+      "y1": 399,
+      "score": 0.102730446,
+      "style": {
+        "background": "#a5a8c8",
+        "foreground": "#5e536e",
+        "contrast": 3.07,
+        "disabled": false,
+        "highlighted": false,
+        "focused": false
+      },
+      "box": [
+        699,
+        375,
+        752,
+        399
+      ],
+      "centre": [
+        725.5,
+        387.0
+      ],
+      "text": "",
+      "value": null,
+      "unit": ""
+    },
+    {
+      "file": "/tmp/beanjar-elements-9w4953jc/screen.png",
+      "id": 4,
+      "key": "icon@707,382",
+      "kind": "icon",
+      "group": 4,
+      "x0": 707,
+      "y0": 382,
+      "x1": 744,
+      "y1": 393,
+      "score": 0.16905132,
+      "style": {
+        "background": "#5a5576",
+        "foreground": "#dbcfd5",
+        "contrast": 4.64,
+        "disabled": false,
+        "highlighted": false,
+        "focused": false
+      },
+      "box": [
+        707,
+        382,
+        744,
+        393
+      ],
+      "centre": [
+        725.5,
+        387.5
+      ],
+      "text": "",
+      "value": null,
+      "unit": ""
+    },
+    {
+      "file": "/tmp/beanjar-elements-9w4953jc/screen.png",
+      "id": 5,
+      "key": "button:Uninstall",
+      "kind": "button",
+      "group": 5,
+      "x0": 841,
+      "y0": 495,
+      "x1": 991,
+      "y1": 531,
+      "score": 0.79849035,
+      "text": "Uninstall",
+      "style": {
+        "background": "#7d848c",
+        "foreground": "#e1e2e2",
+        "contrast": 2.91,
+        "disabled": true,
+        "highlighted": false,
+        "focused": false
+      },
+      "box": [
+        841,
+        495,
+        991,
+        531
+      ],
+      "centre": [
+        916.0,
+        513.0
+      ],
+      "value": null,
+      "unit": ""
+    },
+    {
+      "file": "/tmp/beanjar-elements-9w4953jc/screen.png",
+      "id": 6,
+      "key": "text:Uninstall HC Fixture disposable?",
+      "kind": "text",
+      "group": 6,
+      "x0": 289,
+      "y0": 528,
+      "x1": 563,
+      "y1": 546,
+      "score": 0.99749,
+      "text": "Uninstall HC Fixture disposable?",
+      "style": {
+        "background": "#c3c5c6",
+        "foreground": "#31353c",
+        "contrast": 7.11,
+        "disabled": false,
+        "highlighted": false,
+        "focused": false
+      },
+      "box": [
+        289,
+        528,
+        563,
+        546
+      ],
+      "centre": [
+        426.0,
+        537.0
+      ],
+      "value": null,
+      "unit": ""
+    },
+    {
+      "file": "/tmp/beanjar-elements-9w4953jc/screen.png",
+      "id": 7,
+      "key": "icon@838,542",
+      "kind": "icon",
+      "group": 7,
+      "x0": 838,
+      "y0": 542,
+      "x1": 995,
+      "y1": 579,
+      "score": 0.8323454,
+      "style": {
+        "background": "#e5e5e5",
+        "foreground": "#52565f",
+        "contrast": 5.84,
+        "disabled": false,
+        "highlighted": false,
+        "focused": false
+      },
+      "box": [
+        838,
+        542,
+        995,
+        579
+      ],
+      "centre": [
+        916.5,
+        560.5
+      ],
+      "text": "",
+      "value": null,
+      "unit": ""
+    }
+  ],
+  "source_width": 1920,
+  "source_height": 1080,
+  "scale": 0.666667,
+  "offset_x": 0,
+  "offset_y": 0
+}
