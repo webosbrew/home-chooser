@@ -59,6 +59,8 @@ one `function launchHomeApp(key) {`, ending at the first `\n}\n` after it, and r
 - every `"com.webos.app.home"` literal is the first argument of a call written
   `applicationManager.launch(` or `applicationManager.checkLaunch(` (whitespace allowed after the
   parenthesis), and at least one such call exists;
+- the id appears nowhere else in the function, in any spelling (a single-quoted id would be
+  neither edited nor refused);
 - no other `applicationManager.` member is used, and `HOME_APP_ID` is not used.
 
 Otherwise it refuses with "unknown launchHomeApp structure" (the function is missing, repeated or

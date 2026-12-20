@@ -33,8 +33,11 @@ static gboolean launch_function_shape_ok(const char *start, const char *end, con
         const char *name = use + strlen(member);
         if (strncmp(name, "launch(", 7) && strncmp(name, "checkLaunch(", 12)) return FALSE;
     }
+    /* The id in any other spelling (single quotes, concatenation) would neither be edited nor refused. */
+    int bare = 0;
+    for (const char *hit = strstr(start, "com.webos.app.home"); hit && hit < end; hit = strstr(hit + 1, "com.webos.app.home")) ++bare;
     const char *constant = strstr(start, "HOME_APP_ID");
-    return calls > 0 && !(constant && constant < end);
+    return calls > 0 && bare == calls && !(constant && constant < end);
 }
 
 char *hc_key_generate(const char *source, const char *id, char **reason)
