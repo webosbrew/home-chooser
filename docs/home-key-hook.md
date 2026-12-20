@@ -273,7 +273,7 @@ The app has no restart prompt or “Restart now” row.
 ```sh
 cmake -S service/test -B build/service-host -DKEYFILTER_ROOTFS=/path/to/7.6/rootfs
 cmake --build build/service-host && ctest --test-dir build/service-host  # policy, homekey, watcher, gate
-OPENHOUSE_STOCK_COPIES=/path/to/stock sh service/scripts/tests/test-minimal-hook.sh
+sh service/scripts/tests/test-minimal-hook.sh  # OPENHOUSE_FIRMWARES=/path/to/webos-firmwares
 sh service/scripts/tests/test-homechooser.sh
 sh service/scripts/tests/test-homechooser-access.sh
 npm --prefix app test -- --runInBand
@@ -281,7 +281,10 @@ python3 -m unittest discover -s e2e -p test_e2e_logic.py
 ```
 
 The generator checks exact-byte edits, syntax, executed launch branches/gates and unknown-shape
-refusal against `service/scripts/tests/corpus.tsv`. Missing firmware paths are explicitly reported.
+refusal against `service/scripts/tests/corpus.tsv`: 30 copies of the stock `systemUi.js` from 5.6.1 to 9.2.4
+(6.3.1 to 9.2.4 for the generator), each in `$OPENHOUSE_FIRMWARES/systemui/<id>/` with its `starfish-release`. Only
+that file is needed, so a copy can be taken from a `rootfs.pak` with `unsquashfs -e`; no vendor file is in the
+repository. Missing firmware paths are explicitly reported.
 `test-fwupdate` ([fwupdate-guard.py](../service/test/fwupdate-guard.py), [test-fwupdate.c](../service/test/test-fwupdate.c))
 simulates a firmware update: two or more boots on one persistent state directory, with the stock
 `systemUi.js` and `/etc/starfish-release` swapped and configd back at the firmware's own list in between. It uses real
