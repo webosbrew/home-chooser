@@ -60,7 +60,7 @@ an emulator VM of that release; `[I]` an interpretation. Paths are relative to e
   launcher. [V, VM]
 * Restoring the saved list with a volatile `setConfigs` reads back exactly equal to the original, and
   the stock Home works again. [V, VM]
-* The generator that serves 6.x to 9.x fingerprints `launchHomeApp`; no shape matches on 4.0, so
+* The generator that serves 6.x to 9.x checks the structure of `launchHomeApp`; no shape matches on 4.0, so
   nothing could be retargeted there. [V]
 
 ## webOS 3.x: why it is out of scope
