@@ -69,7 +69,8 @@ def mutations(base):
     m = [
         ('launchHomeApp argument renamed', base.replace('function launchHomeApp(key)', 'function launchHomeApp(keyCode)')),
         ('launch call renamed', base[:a] + fn.replace('applicationManager.launch', 'applicationManager.launchApp') + base[b:]),
-        ('statement added to launchHomeApp', base[:a] + fn.replace('\n}\n', '\n    pmLog.info("HOME_KEY", {}, "", true);\n}\n') + base[b:]),
+        ('applicationManager call added to launchHomeApp', base[:a] + fn.replace('\n}\n', '\n    applicationManager.closeAll();\n}\n') + base[b:]),
+        ('home literal outside a launch call', base[:a] + fn.replace('\n}\n', '\n    var h = "com.webos.app.home";\n}\n') + base[b:]),
         ('launchHomeApp defined twice', base + fn),
         ('launchHomeApp gone', base[:a] + base[b:]),
         ('truncated inside launchHomeApp', base[:a + 200]),

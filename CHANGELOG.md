@@ -5,6 +5,10 @@ All notable changes to Home Chooser are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The Home key works on webOS 7.3 (firmware 03.30.14): Home Chooser now checks the structure of the part of the stock key filter it edits instead of matching known firmware byte for byte.
+
 ## [0.3.0] - 2026-11-24
 
 ### Added

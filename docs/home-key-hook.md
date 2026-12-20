@@ -52,18 +52,27 @@ recovery is volatile and needs no persistent copy: a reboot resets the filter an
 
 ## Guarded JS generation
 
-The stock file is `/usr/lib/qt5/qml/KeyFilters/systemUi.js`. The generator recognizes the complete
-`launchHomeApp(key)` function shapes observed in the firmware corpus using SHA256 fingerprints
-([homekey-shapes.inc](../service/src/homekey-shapes.inc)); no vendor JS is shipped. Its edits are:
+The stock file is `/usr/lib/qt5/qml/KeyFilters/systemUi.js`. The generator checks the structure of
+what it edits rather than fingerprinting the whole function; no vendor JS is shipped. It finds exactly
+one `function launchHomeApp(key) {`, ending at the first `\n}\n` after it, and requires that inside it:
+
+- every `"com.webos.app.home"` literal is the first argument of a call written
+  `applicationManager.launch(` or `applicationManager.checkLaunch(` (whitespace allowed after the
+  parenthesis), and at least one such call exists;
+- no other `applicationManager.` member is used, and `HOME_APP_ID` is not used.
+
+Otherwise it refuses with "unknown launchHomeApp structure" (the function is missing, repeated or
+unterminated) or "unknown launchHomeApp shape" (the rules above fail). Its edits are:
 
 - Change `HOME_APP_ID` when the stock file defines it.
 - Change only the stock-home first argument to `applicationManager.launch` and, where present,
   `applicationManager.checkLaunch` inside `launchHomeApp`.
 
-The 7.1/7.4 variants without `HOME_APP_ID`, the older launch-only form and the NMRM/checkLaunch form
-are covered. Stock access restrictions, disableHome/first-use gates, branch decisions, parameters,
-timers, subscriptions and all other key handling remain intact. An unknown function or constant
-shape is refused. Boot retains/restores stock and posts a best-effort notice; interactive preparation
+The 7.1/7.3/7.4 variants without `HOME_APP_ID`, the older launch-only form and the NMRM/checkLaunch form
+(7.3.0 has it without `launchType` in the parameters) are covered. Stock access restrictions,
+disableHome/first-use gates, logging, branch decisions, parameters, timers, subscriptions and all other
+key handling are neither inspected nor changed. A function that fails the rules above or an unknown
+constant shape is refused. Boot retains/restores stock and posts a best-effort notice; interactive preparation
 fails before the hook is enabled. A missing or invalid choice, or an app SAM cannot confirm installed,
 selects stock behavior. With the filter stock for any such reason (`active=no`) the home gate is not
 mounted either, so Home opens LG Home; the redirect, filter and gate, returns on the next refresh or boot
@@ -189,7 +198,7 @@ with `override=yes` and a stored choice asks the same question as a refused appl
 webOS 4.0 (starfish 4.4.x, W18R verified) has no Home app and no `defaultApps` record. The Home key is
 handled in the compositor: the stock `KeyFilters/systemUi.js` calls `global.prepareToGoHome()` on press,
 arms a 1000 ms `longPressTimer` for `global.gotoRecents`, and calls `global.goHome()` (LG's ribbon) on
-release. There is no `launchHomeApp` to retarget, so none of the 6-9 shape fingerprints match and the stock
+release. There is no `launchHomeApp` to retarget, so the 6-9 structural rule finds nothing to edit and the stock
 file stays untouched. Home Chooser inserts **its own entry** instead.
 
 Evidence ([research notes](research/home-key-and-home-app.md) hold the 6-9 side): the compositor's
@@ -276,7 +285,7 @@ simulates a firmware update: two or more boots on one persistent state directory
 `systemUi.js` and `/etc/starfish-release` swapped and configd back at the firmware's own list in between. It uses real
 adjacent releases from the corpus (6.3.1 to 9.2.4, plus files of other majors that must fall back to stock)
 and synthetic updates (unknown shape, file removed, version string only, live swap). The guard keeps no
-version, hash or mtime of the stock file: every run re-reads it, so the check is the shape fingerprint alone.
+version, hash or mtime of the stock file: every run re-reads it, so the check is the structural rule alone.
 Missing corpus sources skip their pairs.
 
 The native ARM transaction test runs under qemu with real firmware libraries and fake Luna:
