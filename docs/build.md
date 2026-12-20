@@ -80,8 +80,7 @@ the build directory's cache):
 | `FIRMWARES` | `$OPENHOUSE_FIRMWARES`, else `~/Projects/webos-firmwares` | `service/cmake/settings.cmake`: where `ROOTFS` and `KEYFILTER_ROOTFS` are |
 | `ROOTFS` | `$FIRMWARES/04.63.25.01-HE_DTV_W20L_AFAAJAAA/rootfs` (5.6.1) | `cmake --build build/service --target check-abi` |
 | `KEYFILTER_ROOTFS` | `$FIRMWARES/04.60.90.01-HE_DTV_W22P_AFADATAA/rootfs` (7.x) | the qemu tests in `build/service-host` |
-| `OPENHOUSE_FIRMWARES`, `OPENHOUSE_HYPERVISOR` | `~/Projects/webos-firmwares`, `~/Projects/webos-hypervisor` | `service/scripts/tests/test-real-roundtrip.sh` and `service/scripts/tests/test-minimal-hook.sh`: the firmware roots they try (a root that is missing is skipped) |
-| `OPENHOUSE_S23Z_ROOTFS` | under `OPENHOUSE_HYPERVISOR` | the same two scripts: the unpacked S23Z image |
+| `OPENHOUSE_FIRMWARES` | `~/Projects/webos-firmwares` | `service/scripts/tests/test-minimal-hook.sh` and `test-fwupdate`: the stock `systemUi.js` copies under `systemui/<id>/` listed in `service/scripts/tests/corpus.tsv` (a copy that is missing is skipped) |
 
 `test-policy` (configured with `-DQEMU_TESTS=OFF`) and the Jest specs need none of them. The cross
 build goes to `build/service`, where `app/scripts/stage-service.js` takes the three binaries from.

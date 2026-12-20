@@ -3,12 +3,42 @@
 #include "policy.h"
 #include <string.h>
 
-/* SHA256 of the complete launchHomeApp function, from corpus.tsv. No vendor JS is shipped.
- * Matching complete function bytes refuses new access/launch/NMRM shapes before any write. */
-static const char *const shapes[] = {
-#include "homekey-shapes.inc"
-    NULL
-};
+/* The edit is guarded by what it changes, not by a fingerprint of the whole function (no vendor JS is shipped).
+ * Inside launchHomeApp every stock-home literal must be the first argument of applicationManager.launch( or
+ * applicationManager.checkLaunch(, at least one such call must exist, and the function may use no other
+ * applicationManager member and not HOME_APP_ID. Gates, logging and parameters are neither inspected nor changed. */
+static gboolean literal_is_launch_argument(const char *start, const char *hit)
+{
+    const char *p = hit;
+    while (p > start && (p[-1] == ' ' || p[-1] == '\t' || p[-1] == '\n' || p[-1] == '\r')) --p;
+    if (p == start || p[-1] != '(') return FALSE;
+    --p;
+    static const char *const calls[] = { "applicationManager.launch", "applicationManager.checkLaunch" };
+    for (int i = 0; i < 2; ++i) {
+        size_t n = strlen(calls[i]);
+        if ((size_t)(p - start) >= n && !memcmp(p - n, calls[i], n)) return TRUE;
+    }
+    return FALSE;
+}
+
+static gboolean launch_function_shape_ok(const char *start, const char *end, const char *literal)
+{
+    const char *member = "applicationManager.";
+    int calls = 0;
+    for (const char *hit = strstr(start, literal); hit && hit < end; hit = strstr(hit + strlen(literal), literal)) {
+        if (!literal_is_launch_argument(start, hit)) return FALSE;
+        ++calls;
+    }
+    for (const char *use = strstr(start, member); use && use < end; use = strstr(use + strlen(member), member)) {
+        const char *name = use + strlen(member);
+        if (strncmp(name, "launch(", 7) && strncmp(name, "checkLaunch(", 12)) return FALSE;
+    }
+    /* The id in any other spelling (single quotes, concatenation) would neither be edited nor refused. */
+    int bare = 0;
+    for (const char *hit = strstr(start, "com.webos.app.home"); hit && hit < end; hit = strstr(hit + 1, "com.webos.app.home")) ++bare;
+    const char *constant = strstr(start, "HOME_APP_ID");
+    return calls > 0 && bare == calls && !(constant && constant < end);
+}
 
 char *hc_key_generate(const char *source, const char *id, char **reason)
 {
@@ -21,14 +51,10 @@ char *hc_key_generate(const char *source, const char *id, char **reason)
         *reason = g_strdup("unknown launchHomeApp structure"); return NULL;
     }
     end += 3;
-    char *hash = g_compute_checksum_for_data(G_CHECKSUM_SHA256, (const guchar *)start, end - start);
-    gboolean known = FALSE;
-    for (int i = 0; shapes[i]; ++i) if (!strcmp(hash, shapes[i])) known = TRUE;
-    g_free(hash);
-    if (!known) { *reason = g_strdup("unknown launchHomeApp shape"); return NULL; }
+    const char *literal = "\"com.webos.app.home\"";
+    if (!launch_function_shape_ok(start, end, literal)) { *reason = g_strdup("unknown launchHomeApp shape"); return NULL; }
     GString *result = g_string_new_len(source, start - source);
     const char *cursor = start;
-    const char *literal = "\"com.webos.app.home\"";
     while (cursor < end) {
         const char *hit = strstr(cursor, literal);
         if (!hit || hit >= end) break;
