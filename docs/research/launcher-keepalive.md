@@ -15,11 +15,12 @@ emulator VM of that release; `[I]` an interpretation. Paths are relative to each
   keep list.
 * The lists are read once, when `memchute` starts, from the first of a file at
   `/home/root/memorymanager-conf.json`, a file at `/etc/palm/memorymanager-conf.json` and configd.
-  Changing them takes a restart of `memchute`, which has no visible side effect.
+  A file must be a regular file. A symlink is chosen and then refused, and on 9.x and earlier
+  `memchute` then has no policy at all. Changing the lists takes a restart of `memchute`, which has no visible side effect.
 * A keep list protects against the launch-close only. Under real low memory `memchute` closes the
   launcher together with the other background apps.
-* Home Chooser builds the keep list: a symlink in `/home/root` to a file in
-  `/var/lib/webosbrew/homechooser` on 4.0 to 9.x, a volatile configd value on 10 and later.
+* Home Chooser builds the keep list on 10 and later only, with a volatile configd value. On 4.0 to
+  9.x it has none.
 * Home Chooser does not preload the launcher. A preloaded launcher opens no faster than a running
   one, and the preload manager takes a third-party app only through several gates of its own.
 
@@ -125,26 +126,41 @@ does not protect against `memchute`. [V] The appinfo field `keepAlive` is not re
 
 ## Symlinks and invalid files
 
-The conf file in `/home/root` can be a symlink to a file in a directory that Home Chooser owns, so
-that removing the directory removes the list.
+`memchute` chooses the conf file with a check that follows links, and opens it with one that does
+not: `JUtil::safeOpen` calls `open`, then `lstat`, and requires a regular file with the same device
+and inode as the open descriptor. A symlink at `/home/root/memorymanager-conf.json` whose target
+exists is therefore chosen over `/etc/palm` and then refused. Every binary read has this check: 3.7,
+3.9.3, 4.4.3, 4.10.2, 5.1.9, 5.4.1, 5.6.x, 6.3.1 to 6.6.0, 7.3.0 to 7.6.0, 8.3 to 8.5, 9.2.x, 10.3.1,
+11.x and 12.0. [V]
 
-* 4.0, 5.x and 6.x: the link is followed, on a restart and at boot (6.x logs `Load conf file from :
-  /home/root/memorymanager-conf.json`), and the launcher survives the launch of another app. [V, VM]
-* 12.0: a symlink at that path is ignored, absolute or relative, to a file in another directory or
-  beside it. The same bytes as a regular file are read. Nothing is logged. [V, VM] `memchute`
-  presumably checks for a regular file without following links. [I]
-* A dangling link: on 6.x the log says `Load conf file from : /etc/palm/memorymanager-conf.json` and
-  the stock lists apply, with no line about the missing target; on 4.0 and 5.x the launcher is
-  closed by the launch again. Restarts and reboots stay healthy (`NRestarts=0`). On 12.0 the reply
-  is the stock one, as for any link. [V, VM]
-* An empty or truncated file (regular or linked), 6.x: the log still says the file was loaded, with
-  no error, and the policy is not the stock one: the launcher survived the launch, and the close
-  reason in the log changed from `launch by policy(lite)` to `launch by required memory(adv)`. [V, VM]
-  On 12.0 an empty or truncated regular file left `getPolicy` identical to stock. [V, VM] The file
-  must therefore be valid JSON, since an invalid one changes the policy on 6.x.
-* `/home` and `/var` are one filesystem on the releases tried (on 12.0 both are bind mounts of the
-  same partition, and a hard link between them fails with a cross-device error), so the pointer is a
-  symlink. [V, VM]
+What the refusal does:
+
+* 4.0 to 9.x: the parse fails ("MEMMGR: Parse error!", a debug-level line), `loadPolicy` returns,
+  and there is no fallback. `memchute` runs with no policy: it closes no background app, so on a
+  low-RAM set apps pile up until memory is full and the TV can freeze
+  ([#30](https://github.com/webosbrew/home-chooser/issues/30)). Seen on 6.5.2, 7.3, 7.4, 7.6, 8.3
+  and 9.2.1 VMs; 4.x and 5.x read statically. [V, VM]
+* 5.1.9 to 9.2.x: `getPolicy` also reads memory thresholds that were never filled in. After a
+  restart of `memchute` later than boot it crashes with SIGSEGV. [V, VM] The 3.7 to 4.10.2 binaries
+  have no such read in `getPolicy`. [V]
+* 10.3.1 and later: `loadPolicy` falls back to configd, so the link is as good as absent. On 12.0 a
+  link, absolute or relative, left `getPolicy` as stock, and the same bytes as a regular file were
+  read. [V, VM]
+
+"Load conf file from : /home/root/memorymanager-conf.json" in the log names the file that was
+chosen, before it is read, and does not show that it was loaded. An earlier reading of this study,
+that 4.0, 5.x and 6.x follow the link, rested on that line and on the launcher surviving the launch
+of another app; it survived because no policy was loaded. [I]
+
+* A dangling link is harmless: the choice falls through to `/etc/palm` and the stock lists apply (on
+  6.x the log says so, on 4.0 and 5.x the launcher is closed by the launch again). Restarts and
+  reboots stay healthy (`NRestarts=0`). [V, VM]
+* An empty or truncated file, 6.x: the log still says the file was loaded, with no error, and the
+  policy is not the stock one: the launcher survived the launch, and the close reason in the log
+  changed from `launch by policy(lite)` to `launch by required memory(adv)`. [V, VM] On 12.0 an
+  empty or truncated regular file left `getPolicy` identical to stock. [V, VM]
+* A bind mount of a file over `/etc/palm/memorymanager-conf.json` passes the regular-file, device
+  and inode checks. [V] Home Chooser does not do this.
 
 ## Preloading
 
@@ -197,16 +213,14 @@ start, which the keep list avoids.
 
 ## Decision
 
-* Home Chooser builds the keep list. The launcher's id goes on `KeepOnLaunchEx` where that list
-  exists (4.5 and later) and on `KeepOnLaunch` on 4.0: through a file linked from
-  `/home/root/memorymanager-conf.json` into `/var/lib/webosbrew/homechooser` on 4.0 to 9.x, and
-  through a volatile configd value on 10 and later, where the root has no conf file and, on 12.0,
-  a link would be ignored. `memchute` is restarted when the list changes. Choosing LG Home or
-  uninstalling takes the list back to stock: on the VMs the link and the directory were gone and
-  `memchute` restarted within about 30 seconds of an uninstall. [V, VM] A reboot with the list in
-  place needs no restart on 4.0 to 9.x; on 10 and later the value is set again after boot. [V, VM]
+* On 10 and later Home Chooser builds the keep list: the launcher's id goes on `KeepOnLaunchEx`
+  through a volatile configd value, and `memchute` is restarted when the list changes. Choosing LG
+  Home or uninstalling takes the list back to stock. The value is set again after each boot. [V, VM]
+* On 4.0 to 9.x Home Chooser has no keep list, and the launcher can be closed when another app
+  opens. The only override there is the file in `/home/root`, and 0.3.0's link to a file in
+  `/var/lib/webosbrew/homechooser` left `memchute` without a policy. That link and its target are
+  removed, followed by a restart of `memchute`.
 * Home Chooser does not preload the launcher. The preload manager's list does not take a
   third-party id, its configuration is read once, and its gates (`allowedApps`, the slots, the
-  memory manager's block) are its own. Against a running launcher the gain is nothing, and a keep
-  list already keeps the launcher running.
+  memory manager's block) are its own. Against a running launcher the gain is nothing.
 * Nothing the platform offers keeps the launcher through real low memory.
