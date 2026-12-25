@@ -142,7 +142,7 @@ What the refusal does:
   and 9.2.1 VMs; 4.x and 5.x read statically. [V, VM]
 * 5.1.9 to 9.2.x: `getPolicy` also reads memory thresholds that were never filled in. After a
   restart of `memchute` later than boot it crashes with SIGSEGV. [V, VM] The 3.7 to 4.10.2 binaries
-  have no such read in `getPolicy`. [V]
+  have no such read, and the 4.5 VM registers no `getPolicy` at all. [V, VM]
 * 10.3.1 and later: `loadPolicy` falls back to configd, so the link is as good as absent. On 12.0 a
   link, absolute or relative, left `getPolicy` as stock, and the same bytes as a regular file were
   read. [V, VM]
