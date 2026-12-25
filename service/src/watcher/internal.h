@@ -128,9 +128,10 @@ void notify_removed(HCWatch *w, const char *id);
 gboolean watch_notify(HCWatch *w, const char *message, gboolean alert);
 void watch_remove_tree(const char *path);
 int watch_access(HCWatch *w, const char *action);
-/* memory.c: put id on memchute's keep list (force: look again even when already done); NULL, a stock home or an invalid id undoes it. */
+/* memory.c: put id on memchute's keep list (force: look again even when already done); NULL, a stock home or an invalid id undoes it.
+ * 4.0 to 9.x have no keep list: both calls only clear what 0.3.0 left there. */
 void memory_follow(HCWatch *w, const char *id, gboolean force);
-/* Take our keep list away (link, copy or volatile configd value) and restart memchute when something was removed. */
+/* Take our keep list away (0.3.0's link and copy, or the volatile configd value) and restart memchute when something was removed. */
 void memory_undo(HCWatch *w);
 void memory_free(HCWatch *w);
 #endif

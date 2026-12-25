@@ -1,14 +1,14 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Keep the chosen launcher out of the memory manager's launch-time closes (docs/service.md, "Keeping the launcher
  * alive"). memchute reads its exempt lists once, at start:
- *   4.0 to 9.x: /home/root/memorymanager-conf.json in place of /etc/palm/memorymanager-conf.json. Ours is a symlink there
- *               to a copy of the stock file with the launcher added to KeepOnLaunchEx (KeepOnLaunch on 4.0, which has no Ex).
- *   10+:        memchute ignores that link and takes the lists from configd: a volatile KeepOnLaunchEx, read back exactly.
+ *   4.0 to 9.x: no keep list. The only override there is a file, /home/root/memorymanager-conf.json. 0.3.0 linked it to a copy
+ *               in the state directory, but memchute takes only a regular file: with the link it loaded no policy at all. That
+ *               link and copy are removed, and nothing is created.
+ *   10+:        memchute takes the lists from configd: a volatile KeepOnLaunchEx, read back exactly.
  * memchute is restarted only when what it would read changed. A restart that is owed is a file (keep-restart), so a watcher
  * that ends before it succeeded leaves it for the next one. */
 #include "internal.h"
 #include "proc.h"
-#include <errno.h>
 #include <stdarg.h>
 #include <sys/stat.h>
 
@@ -22,7 +22,7 @@
 #define MEM_RESTART_MAX 5          /* failed restarts per watcher run; backoff mem_backoff_s (60 s), then double, a timer of its own */
 
 /* causes logged once per watcher run, in mem_logged */
-enum { L_STOCK = 1, L_STOCK_JSON = 2, L_STOCK_LIST = 4, L_WRITE = 8, L_LINK = 16, L_GAVE_UP = 32 };
+enum { L_GAVE_UP = 1 };
 static void log_once(HCWatch *w, unsigned cause, const char *format, ...) G_GNUC_PRINTF(3, 4);
 static void log_once(HCWatch *w, unsigned cause, const char *format, ...)
 {
@@ -114,7 +114,7 @@ static void restart_if_owed(HCWatch *w)
         return;
     }
     if (!restart_due(w)) return;
-    watch_log(w, "restarting memchute so the launcher keep list takes effect");
+    watch_log(w, "restarting memchute so the keep list change takes effect");
     if (!run_restart(w)) {
         w->mem_owed = FALSE; w->mem_rs_fail = 0; w->mem_rs_next = 0;
         char *p = state_file(w, MEM_OWED); unlink(p); g_free(p);
@@ -151,7 +151,7 @@ static gboolean all_strings(jvalue_ref list)
     return TRUE;
 }
 
-/* ---- 4.0 to 9.x: the symlink route ---- */
+/* ---- 4.0 to 9.x: what 0.3.0 left (a link at mem_link to our copy) ---- */
 
 /* 0 absent, 1 our link, 2 someone else's (a foreign link, a regular file, anything else) */
 static int link_state(HCWatch *w, const char *ours)
@@ -165,61 +165,13 @@ static int link_state(HCWatch *w, const char *ours)
     }
     return 2;
 }
-/* The stock file with id in KeepOnLaunchEx (KeepOnLaunch when there is no Ex list); NULL with a line in the log (once) when it cannot be made. */
-static char *build_copy(HCWatch *w, const char *id)
-{
-    char *text = watch_read(w->c.mem_stock);
-    if (!text) { log_once(w, L_STOCK, "memory manager: no readable %s, launcher keep list not set up", w->c.mem_stock); return NULL; }
-    jvalue_ref root = parse_object(text); g_free(text);
-    if (!root) { log_once(w, L_STOCK_JSON, "memory manager: %s is not a JSON object, launcher keep list not set up", w->c.mem_stock); return NULL; }
-    const char *key = jis_array(member(root, "KeepOnLaunchEx")) ? "KeepOnLaunchEx" : "KeepOnLaunch";
-    jvalue_ref list = member(root, key);
-    if (!all_strings(list)) {
-        log_once(w, L_STOCK_LIST, "memory manager: %s has no usable KeepOnLaunchEx or KeepOnLaunch list, launcher keep list not set up", w->c.mem_stock);
-        j_release(&root); return NULL;
-    }
-    if (!has_item(list, id)) jarray_append(list, jstring_create(id));
-    char *out = g_strdup(jvalue_stringify(root));
-    j_release(&root);
-    return out;
-}
-static void file_apply(HCWatch *w, const char *id)
-{
-    char *ours = ours_path(w);
-    int state = link_state(w, ours);
-    if (state == 2) {
-        if (!w->mem_foreign_logged) { w->mem_foreign_logged = TRUE; watch_log(w, "memory manager: %s exists and is not ours, left alone (the launcher keep list is not set)", w->c.mem_link); }
-        goto done;
-    }
-    char *copy = build_copy(w, id);
-    if (!copy) goto done;
-    char *old = watch_read(ours);
-    gboolean same = eq(old, copy);
-    g_free(old);
-    gboolean changed = FALSE;
-    if (!same) {
-        /* temp file in the same directory, renamed into place (write_atomic): memchute must never see a partial file */
-        if (!write_atomic(ours, copy, strlen(copy))) { log_once(w, L_WRITE, "memory manager: cannot write %s", ours); g_free(copy); goto done; }
-        changed = TRUE;
-    }
-    g_free(copy);
-    if (state == 0) {
-        if (symlink(ours, w->c.mem_link)) { log_once(w, L_LINK, "memory manager: cannot link %s: %s", w->c.mem_link, g_strerror(errno)); goto done; }
-        changed = TRUE;
-    }
-    if (changed) { watch_log(w, "memory manager: %s keeps %s alive", w->c.mem_link, id); owe_restart(w); }
-    g_clear_pointer(&w->mem_id, g_free); w->mem_id = g_strdup(id);
-    restart_if_owed(w);
-done:
-    g_free(ours);
-}
 static void file_undo(HCWatch *w)
 {
     char *ours = ours_path(w);
     gboolean changed = FALSE;
     if (link_state(w, ours) == 1 && !unlink(w->c.mem_link)) changed = TRUE;
     if (!unlink(ours)) changed = TRUE;
-    if (changed) { watch_log(w, "memory manager: launcher keep list removed"); owe_restart(w); }
+    if (changed) { watch_log(w, "memory manager: the keep list link and copy left by 0.3.0 are removed"); owe_restart(w); }
     restart_if_owed(w);
     g_free(ours);
 }
@@ -480,13 +432,13 @@ void memory_follow(HCWatch *w, const char *id, gboolean force)
 {
     if (!supported(w)) return;
     if (!id || !hc_app_id_ok(id) || stock_id(id) || eq(id, HC_APP_ID)) { memory_undo(w); return; }
+    if (w->major <= 9) { file_undo(w); return; } /* no keep list here: only what 0.3.0 left is cleared, whatever the choice */
     if (!force && eq(w->mem_id, id) && !owed_actionable(w)) return;
     /* only an app SAM confirms as installed is added: an id that is added and then taken away costs two restarts */
     if (!eq(w->mem_confirmed, id)) {
         if (app_state(w, id) != 1) return;
         g_free(w->mem_confirmed); w->mem_confirmed = g_strdup(id);
     }
-    if (w->major <= 9) { file_apply(w, id); return; }
     old_route_cleanup(w);
     if (config_apply(w, id)) retry_schedule(w);
     else if (eq(w->mem_id, id)) w->mem_tries = 0;
