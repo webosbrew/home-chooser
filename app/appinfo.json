@@ -1,6 +1,6 @@
 {
   "id": "org.webosbrew.homechooser",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "vendor": "webosbrew",
   "type": "web",
   "defaultWindowType": "overlay",
