@@ -9,7 +9,7 @@ typedef struct {
     const char *runtime, *scripts_dir, *access_script, *log, *stock_js;
     const char *app_dirs, *install_dirs, *luna_send;
     const char *systemctl, *initctl; /* where memchute is restarted from: a list of paths, the first executable one */
-    const char *mem_stock, *mem_link; /* memchute's stock file and its override link (memory.c) */
+    const char *mem_link; /* memchute's override path, where 0.3.0 left a link (memory.c) */
     const char *gate_binary, *gate_dir, *proc; /* 6-9 home gate: installed binary, tmpfs runtime dir, /proc */
     unsigned confirm_ms, interval_s, backoff_s, recheck_s;
     unsigned preload_retry_ms, preload_settle_ms, preload_tries, gate_settle_ms, input_settle_ms;

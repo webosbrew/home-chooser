@@ -39,7 +39,7 @@ typedef struct {
     int mem_sets, mem_gets, mem_get_fail, mem_fail_after_set, restarts, restart_fail, exec_fail;
     GString *execs; /* argv of every exec, joined by commas, each followed by a semicolon */
     gboolean mem_masked; /* a persistent value masks the volatile one: the write is accepted and has no effect */
-    const char *mem_stock, *mem_link; /* paths of the fake /etc/palm file and /home/root link */
+    const char *mem_link; /* path of the fake /home/root/memorymanager-conf.json */
 } Fixture;
 static const char *base;
 static unsigned serial;
@@ -248,7 +248,7 @@ static Fixture *setup(int major, const char *id) {
     f->c.gate_binary = path(f, root, "service/homechooser-home-gate"); f->c.gate_dir = path(f, root, "rt/home-gate");
     f->gate_last = -1; f->c.proc = path(f, root, "proc");
     f->c.keep_launcher = FALSE; /* off unless a case is about it */
-    f->c.mem_stock = f->mem_stock = path(f, root, "palm/memorymanager-conf.json"); f->c.mem_link = f->mem_link = path(f, root, "home-root/memorymanager-conf.json");
+    f->c.mem_link = f->mem_link = path(f, root, "home-root/memorymanager-conf.json");
     f->memlayer = jarray_create(NULL); jarray_append(f->memlayer, jstring_create("com.webos.app.home")); jarray_append(f->memlayer, jstring_create("com.webos.app.seniorhome"));
     mkdir_p(root); mkdir_p(f->c.state_dir); mkdir_p(f->c.app_dir);
     char *os = g_strdup_printf("Rockhopper release %d.0.0-1 (test)\n", major); file(f->c.release_file, os); g_free(os);
@@ -1246,19 +1246,12 @@ static void test_webos40(void) {
     CHECK("F26 4.0 leftover: record untouched", home_is(f, "gone.app") && f->sets == 0 && f->defaults == 0); teardown(f);
 }
 
-/* The launcher keep list (memory.c): 4.0 to 9.x a linked copy of memchute's file, 10+ a volatile configd value. */
-#define MEM_STOCK_EX "{\"KeepOnLaunch\":[\"com.webos.app.systemmusic\",\"com.webos.app.voice\"],\"KeepOnLaunchEx\":[\"com.webos.app.home\",\"com.webos.app.fullhome\",\"google.assistant\"],\"KeepAlive\":[\"livehbbtv\"],\"NoLaunchThreshold\":123,\"PriorityGroup\":{\"PG_TYPE_KA\":{\"prio\":13}}}"
-#define MEM_STOCK_40 "{\"KeepOnLaunch\":[\"com.webos.app.systemmusic\",\"com.webos.app.voice\"],\"KeepAlive\":[\"livehbbtv\"],\"KeepAppHib\":[]}"
-#define MEM_STOCK_NEW "{\"KeepOnLaunch\":[\"com.webos.app.systemmusic\",\"new.entry\"],\"KeepOnLaunchEx\":[\"com.webos.app.home\"]}"
-static Fixture *mem_setup(int major, const char *id, const char *stock) {
+/* The launcher keep list (memory.c): 10+ a volatile configd value; 4.0 to 9.x none, and what 0.3.0 left there is removed. */
+static Fixture *mem_setup(int major, const char *id) {
     Fixture *f = setup(major, id);
     f->w->c.keep_launcher = TRUE; f->w->c.mem_retry_ms = 0;
     char *dir = g_path_get_dirname(f->mem_link); mkdir_p(dir); g_free(dir);
-    if (stock) file(f->mem_stock, stock);
     return f;
-}
-static jvalue_ref mem_json(const char *p) {
-    char *text = watch_read(p); jvalue_ref v = parse_object(text); g_free(text); return v;
 }
 static gboolean arr_has(jvalue_ref list, const char *id) {
     for (ssize_t i = 0; jis_array(list) && i < jarray_size(list); i++) {
@@ -1267,12 +1260,8 @@ static gboolean arr_has(jvalue_ref list, const char *id) {
     }
     return FALSE;
 }
-static gboolean list_has(jvalue_ref root, const char *key, const char *id) { return arr_has(member(root, key), id); }
 static char *ours_file(Fixture *f) { return path(f, f->c.state_dir, "memorymanager-conf.json"); }
 static char *mark_file(Fixture *f) { return path(f, f->c.state_dir, "keep-launcher"); }
-static gboolean link_is_ours(Fixture *f) {
-    char *t = g_file_read_link(f->mem_link, NULL); gboolean same = eq(t, ours_file(f)); g_free(t); return same;
-}
 static gboolean no_keep(Fixture *f) {
     return !g_file_test(f->mem_link, G_FILE_TEST_IS_SYMLINK) && !g_file_test(f->mem_link, G_FILE_TEST_EXISTS) && !g_file_test(ours_file(f), G_FILE_TEST_EXISTS);
 }
@@ -1287,113 +1276,114 @@ static void reboot(Fixture *f) { /* a new watcher on the same files */
 static void end_watch(Fixture *f) {
     hc_watch_free(f->w); new_watch(f, FALSE);
 }
-/* memchute's restart makes the preload manager forget the policy (measured on 10.3.1 and 6.x): sent again. */
+static unsigned log_count(Fixture *f, const char *text) {
+    char *log = watch_read(f->c.log); unsigned n = 0;
+    for (const char *p = log; p && (p = strstr(p, text)); p += strlen(text)) n++;
+    g_free(log); return n;
+}
+static void lg_home(Fixture *f) { /* LG Home chosen again: the choice is gone, the watcher ends clean */
+    unlink(f->w->choice_file); event(f, 'S', "{\"returnValue\":true,\"settings\":{}}");
+}
+/* What 0.3.0 leaves on 4.0 to 9.x: our copy in the state directory and the link to it. */
+static void leftover(Fixture *f) {
+    file(ours_file(f), "{}"); CHECK("fixture link", !symlink(ours_file(f), f->mem_link));
+}
+static char *owed_file(Fixture *f) { return path(f, f->c.state_dir, "keep-restart"); }
+/* Start, ticker, app events, another choice and a reboot. */
+static void live_on(Fixture *f) {
+    event(f, 'T', NULL); event(f, 'A', "{}");
+    reboot(f);
+    file(f->w->choice_file, "other.home"); settings(f, "{\"home\":\"other.home\"}");
+    event(f, 'T', NULL);
+}
+/* memchute's restart makes the preload manager forget the policy (measured on 10.3.1 and 6.x): sent again.
+ * On 6 to 9 the only restart left is the cleanup of 0.3.0's link; on 10+ the configd keep list restarts it. */
 static void test_preload_after_restart(void) {
-    for (int major = 6; major <= 12; major += 3) {
-        Fixture *f = mem_setup(major, "my.home", MEM_STOCK_EX); start(f);
-        CHECK("M40 the policy went out once (the boot restart came first)", f->restarts == 1 && f->preload_off == 1);
-        choice(f, "other.home"); event(f, 'A', "{}");
-        CHECK("M40 a later restart (a new launcher): the policy is sent again", f->restarts == 2 && f->preload_off == 2);
-        choice(f, STOCK); event(f, 'A', "{}");
-        CHECK("M40 an undo restart with the policy back on sends nothing more", f->preload_off == 2 && f->preload_on == 1);
+    for (int major = 6; major <= 9; major += 3) {
+        Fixture *f = mem_setup(major, "my.home"); leftover(f); start(f);
+        CHECK("M40 the cleanup restart came first, then the policy went out once", f->restarts == 1 && f->preload_off == 1);
         teardown(f);
     }
+    Fixture *f = mem_setup(12, "my.home"); start(f);
+    CHECK("M40 the policy went out once (the boot restart came first)", f->restarts == 1 && f->preload_off == 1);
+    choice(f, "other.home"); event(f, 'A', "{}");
+    CHECK("M40 a later restart (a new launcher): the policy is sent again", f->restarts == 2 && f->preload_off == 2);
+    choice(f, STOCK); event(f, 'A', "{}");
+    CHECK("M40 an undo restart with the policy back on sends nothing more", f->preload_off == 2 && f->preload_on == 1);
+    teardown(f);
 }
 static void test_keep_file(void) {
     for (int major = 4; major <= 9; major++) {
-        gboolean ex = major != 4;
-        Fixture *f = mem_setup(major, "my.home", ex ? MEM_STOCK_EX : MEM_STOCK_40);
-        start(f);
-        jvalue_ref j = mem_json(ours_file(f));
-        const char *key = ex ? "KeepOnLaunchEx" : "KeepOnLaunch";
-        CHECK("M01 copy lists the launcher", j && list_has(j, key, "my.home"));
-        CHECK("M01 copy keeps the stock entries", j && list_has(j, key, ex ? "com.webos.app.fullhome" : "com.webos.app.voice") && list_has(j, "KeepAlive", "livehbbtv"));
-        CHECK("M01 other keys kept", j && jis_valid(member(j, ex ? "PriorityGroup" : "KeepAppHib")));
-        CHECK("M01 only the one list gained", j && (ex ? !list_has(j, "KeepOnLaunch", "my.home") : !jis_valid(member(j, "KeepOnLaunchEx"))));
-        CHECK("M01 number kept", !ex || (j && jis_number(member(j, "NoLaunchThreshold"))));
-        j_release(&j);
-        CHECK("M01 link is ours", link_is_ours(f));
-        CHECK("M01 one restart", f->restarts == 1);
-        /* memchute's restart makes the preload manager forget the policy: sent again when it had gone out */
-        CHECK("M01 no configd call on 4-9", !f->mem_gets && !f->mem_sets);
-        char *tmp = g_strconcat(ours_file(f), ".tmp", NULL);
-        CHECK("M01 no leftover temp", !g_file_test(tmp, G_FILE_TEST_EXISTS)); g_free(tmp);
-        event(f, 'T', NULL); event(f, 'A', "{}");
-        CHECK("M02 nothing changed, no restart", f->restarts == 1);
-        reboot(f);
-        CHECK("M02 the boot compare restarts nothing", f->restarts == 1 && link_is_ours(f));
-        /* a firmware update brings another stock file */
-        file(f->mem_stock, MEM_STOCK_NEW);
-        reboot(f);
-        j = mem_json(ours_file(f));
-        CHECK("M03 rebuilt from the new stock file", j && list_has(j, "KeepOnLaunchEx", "my.home") && list_has(j, "KeepOnLaunch", "new.entry") && !list_has(j, "KeepOnLaunchEx", "com.webos.app.fullhome"));
-        CHECK("M03 one restart for the change", f->restarts == 2);
-        j_release(&j);
-        /* another launcher */
-        file(f->w->choice_file, "other.home"); settings(f, "{\"home\":\"other.home\"}");
-        j = mem_json(ours_file(f));
-        CHECK("M04 changed choice", j && list_has(j, "KeepOnLaunchEx", "other.home") && !list_has(j, "KeepOnLaunchEx", "my.home") && f->restarts == 3);
-        j_release(&j);
-        /* LG Home chosen again: no choice left */
-        unlink(f->w->choice_file); event(f, 'S', "{\"returnValue\":true,\"settings\":{}}");
-        CHECK("M05 watcher ends clean", hc_watch_status(f->w) == 0);
-        end_watch(f);
-        CHECK("M05 link and copy gone", no_keep(f));
-        CHECK("M05 one restart for the undo", f->restarts == 4);
+        /* an upgrade from 0.3.0: link and copy go, one restart */
+        Fixture *f = mem_setup(major, "my.home"); leftover(f); start(f);
+        CHECK("M01 link and copy removed", no_keep(f));
+        CHECK("M01 one restart", f->restarts == 1 && !g_file_test(owed_file(f), G_FILE_TEST_EXISTS));
+        CHECK("M01 logged", logged(f, "left by 0.3.0 are removed"));
+        live_on(f);
+        CHECK("M02 nothing created, no further restart", no_keep(f) && f->restarts == 1);
+        CHECK("M02 no configd call on 4-9", !f->mem_gets && !f->mem_sets);
+        teardown(f);
+        /* a set with nothing left: nothing is created */
+        f = mem_setup(major, "my.home"); start(f); live_on(f);
+        CHECK("M03 nothing created, nothing restarted", no_keep(f) && !f->restarts && !f->mem_gets && !f->mem_sets && !g_file_test(owed_file(f), G_FILE_TEST_EXISTS));
+        lg_home(f); end_watch(f);
+        CHECK("M03 LG Home: still nothing", no_keep(f) && !f->restarts);
         teardown(f);
     }
 }
 static void test_keep_file_edges(void) {
-    /* a stock Home chosen: nothing set up */
-    Fixture *f = mem_setup(6, STOCK, MEM_STOCK_EX); start(f);
-    CHECK("M06 stock home chosen: no keep list", no_keep(f) && !f->restarts); teardown(f);
-    /* no stock file, or one that is not usable */
-    f = mem_setup(6, "my.home", NULL); start(f); CHECK("M07 no stock file", no_keep(f) && !f->restarts); teardown(f);
-    f = mem_setup(6, "my.home", "{\"KeepOnLaunch\": ["); start(f); CHECK("M07 truncated stock file", no_keep(f) && !f->restarts); teardown(f);
-    f = mem_setup(6, "my.home", "{\"Other\":[]}"); start(f); CHECK("M07 no list in the stock file", no_keep(f) && !f->restarts); teardown(f);
+    /* half a leftover: the copy without its link, a link whose copy is gone */
+    Fixture *f = mem_setup(6, "my.home"); file(ours_file(f), "{}"); start(f);
+    CHECK("M04 copy alone removed", no_keep(f) && f->restarts == 1); teardown(f);
+    f = mem_setup(6, "my.home"); CHECK("M04 link", !symlink(ours_file(f), f->mem_link)); start(f);
+    CHECK("M04 dangling link removed", no_keep(f) && f->restarts == 1); teardown(f);
+    /* whatever is chosen: a stock home, no choice at all, an unknown app, a silent SAM, a removed launcher */
+    const char *choices[] = {STOCK, NULL, "unknown.app"};
+    for (int i = 0; i < 3; i++) {
+        f = mem_setup(6, choices[i]); leftover(f); start(f);
+        CHECK("M05 leftover removed", no_keep(f) && f->restarts == 1); teardown(f);
+    }
+    f = mem_setup(6, "my.home"); leftover(f); f->silent = 1; start(f);
+    CHECK("M05 no answer from SAM: removed all the same", no_keep(f) && f->restarts == 1); teardown(f);
+    f = mem_setup(7, "my.home"); leftover(f); installed(f, "my.home", -1); start(f);
+    CHECK("M05 launcher removed", no_keep(f) && f->restarts == 1); teardown(f);
     /* someone else's override is left alone */
-    f = mem_setup(6, "my.home", MEM_STOCK_EX); file(f->mem_link, "{\"mine\":true}"); start(f);
+    f = mem_setup(6, "my.home"); file(f->mem_link, "{\"mine\":true}"); start(f);
     char *t = watch_read(f->mem_link);
     CHECK("M08 foreign regular file untouched", eq(t, "{\"mine\":true}") && !g_file_test(ours_file(f), G_FILE_TEST_EXISTS) && !f->restarts);
-    g_free(t); CHECK("M08 logged", logged(f, "not ours"));
-    unlink(f->w->choice_file); event(f, 'S', "{\"returnValue\":true,\"settings\":{}}"); end_watch(f);
+    g_free(t); lg_home(f); end_watch(f);
     t = watch_read(f->mem_link); CHECK("M08 undo leaves it too", eq(t, "{\"mine\":true}") && !f->restarts); g_free(t);
     teardown(f);
-    f = mem_setup(6, "my.home", MEM_STOCK_EX); CHECK("M08 foreign link", !symlink("/elsewhere/conf.json", f->mem_link)); start(f);
+    f = mem_setup(6, "my.home"); file(f->mem_link, "{\"mine\":true}"); file(ours_file(f), "{}"); start(f);
+    t = watch_read(f->mem_link);
+    CHECK("M08 foreign file stays, our copy goes", eq(t, "{\"mine\":true}") && !g_file_test(ours_file(f), G_FILE_TEST_EXISTS) && f->restarts == 1);
+    g_free(t); teardown(f);
+    f = mem_setup(6, "my.home"); CHECK("M08 foreign link", !symlink("/elsewhere/conf.json", f->mem_link)); start(f);
     t = g_file_read_link(f->mem_link, NULL); CHECK("M08 foreign link untouched", eq(t, "/elsewhere/conf.json") && !f->restarts); g_free(t); teardown(f);
     /* a failed restart is owed and retried, once */
-    f = mem_setup(7, "my.home", MEM_STOCK_EX); f->restart_fail = 1; start(f);
-    CHECK("M09 first restart failed", f->restarts == 1);
+    f = mem_setup(7, "my.home"); leftover(f); f->restart_fail = 1; start(f);
+    CHECK("M09 first restart failed", f->restarts == 1 && no_keep(f) && g_file_test(owed_file(f), G_FILE_TEST_EXISTS));
     f->clock += 61; event(f, 'T', NULL); CHECK("M09 retried", f->restarts == 2);
     event(f, 'T', NULL); CHECK("M09 not again", f->restarts == 2); teardown(f);
-    /* the launcher is uninstalled: stock policy back until it returns */
-    f = mem_setup(7, "my.home", MEM_STOCK_EX); start(f); CHECK("M10 set up", link_is_ours(f));
-    installed(f, "my.home", -1); event(f, 'A', "{}");
-    CHECK("M10 launcher removed: keep list gone", no_keep(f) && f->restarts == 2);
-    installed(f, "my.home", 1); event(f, 'A', "{}");
-    CHECK("M10 launcher back: keep list again", link_is_ours(f) && f->restarts == 3); teardown(f);
-    /* the copy lost: rebuilt */
-    f = mem_setup(7, "my.home", MEM_STOCK_EX); start(f); unlink(ours_file(f)); event(f, 'T', NULL);
-    CHECK("M11 copy lost: rebuilt", link_is_ours(f) && g_file_test(ours_file(f), G_FILE_TEST_EXISTS) && f->restarts == 2); teardown(f);
+    /* a restart 0.3.0 still owed, with nothing left on disk but the note */
+    f = mem_setup(7, "my.home"); file(owed_file(f), "1\n"); start(f);
+    CHECK("M10 the owed restart is done", f->restarts == 1 && !g_file_test(owed_file(f), G_FILE_TEST_EXISTS)); teardown(f);
     /* uninstall of Home Chooser */
     for (int major = 4; major <= 12; major++) {
-        f = mem_setup(major, "my.home", MEM_STOCK_EX); start(f);
+        f = mem_setup(major, "my.home"); if (major <= 9) leftover(f); start(f);
         installed(f, HC_APP_ID, -1); watch_remove_tree(f->c.app_dir); event(f, 'A', "{}");
         CHECK("M12 uninstall ends clean", hc_watch_status(f->w) == 0);
-        CHECK("M12 uninstall removes the keep list", no_keep(f) && !g_file_test(mark_file(f), G_FILE_TEST_EXISTS) && !g_file_test(ours_file(f), G_FILE_TEST_EXISTS));
-        CHECK("M12 uninstall: configd value cleared", !f->memvol && f->restarts == 2);
+        CHECK("M12 uninstall removes the keep list", no_keep(f) && !g_file_test(mark_file(f), G_FILE_TEST_EXISTS));
+        CHECK("M12 uninstall: configd value cleared", !f->memvol && f->restarts == (major <= 9 ? 1 : 2));
         teardown(f);
     }
     /* unsupported or disabled */
-    f = mem_setup(3, "my.home", MEM_STOCK_EX); start(f); CHECK("M13 webOS 3: nothing", no_keep(f) && !f->restarts && !f->mem_gets); teardown(f);
-    f = mem_setup(6, "my.home", MEM_STOCK_EX); f->w->c.keep_launcher = FALSE; start(f); CHECK("M13 disabled: nothing", no_keep(f) && !f->restarts); teardown(f);
-    /* no choice at all at start: a leftover of ours is removed */
-    f = mem_setup(6, NULL, MEM_STOCK_EX); file(ours_file(f), "{}"); CHECK("M14 link", !symlink(ours_file(f), f->mem_link));
-    start(f); CHECK("M14 leftover removed", no_keep(f) && f->restarts == 1); teardown(f);
+    f = mem_setup(3, "my.home"); leftover(f); start(f); CHECK("M13 webOS 3: nothing", !f->restarts && !f->mem_gets && g_file_test(ours_file(f), G_FILE_TEST_EXISTS)); teardown(f);
+    f = mem_setup(6, "my.home"); f->w->c.keep_launcher = FALSE; start(f); CHECK("M13 disabled: nothing", no_keep(f) && !f->restarts); teardown(f);
 }
 static void test_keep_configd(void) {
     for (int major = 10; major <= 12; major += 2) {
-        Fixture *f = mem_setup(major, "my.home", MEM_STOCK_EX);
+        Fixture *f = mem_setup(major, "my.home");
         start(f);
         CHECK("M20 volatile value is layer plus launcher", f->memvol && jarray_size(f->memvol) == 3 && arr_has(f->memvol, "com.webos.app.home") && arr_has(f->memvol, "com.webos.app.seniorhome") && arr_has(f->memvol, "my.home"));
         CHECK("M20 one write, one restart", f->mem_sets == 1 && f->restarts == 1);
@@ -1417,73 +1407,65 @@ static void test_keep_configd(void) {
         teardown(f);
     }
     /* a persistent value masks the volatile one: no fight, no restart, no marker */
-    char *t; Fixture *f = mem_setup(12, "my.home", MEM_STOCK_EX); f->mem_masked = TRUE; start(f); event(f, 'T', NULL);
+    char *t; Fixture *f = mem_setup(12, "my.home"); f->mem_masked = TRUE; start(f); event(f, 'T', NULL);
     CHECK("M25 masked: nothing restarts", f->restarts == 0 && !f->memvol);
     CHECK("M25 masked: the marker still names it", g_file_test(mark_file(f), G_FILE_TEST_EXISTS));
     CHECK("M25 masked: logged", logged(f, "masked")); teardown(f);
     /* the layer already lists it: nothing of ours to write or undo */
-    f = mem_setup(12, "my.home", MEM_STOCK_EX); jarray_append(f->memlayer, jstring_create("my.home")); start(f);
+    f = mem_setup(12, "my.home"); jarray_append(f->memlayer, jstring_create("my.home")); start(f);
     CHECK("M26 already listed", f->mem_sets == 0 && f->restarts == 0);
     unlink(f->w->choice_file); event(f, 'S', "{\"returnValue\":true,\"settings\":{}}"); end_watch(f); CHECK("M26 undo does not touch it", f->mem_sets == 0 && f->restarts == 0);
     teardown(f);
     /* configd does not answer: never write blind */
-    f = mem_setup(12, "my.home", MEM_STOCK_EX); f->mem_get_fail = 1000; start(f);
+    f = mem_setup(12, "my.home"); f->mem_get_fail = 1000; start(f);
     CHECK("M27 no read, no write", f->mem_sets == 0 && f->restarts == 0);
     f->mem_get_fail = 0; event(f, 'T', NULL); CHECK("M27 the ticker tries again", f->mem_sets == 1 && f->restarts == 1); teardown(f);
     /* configd that keeps dropping the value is not chased for ever */
-    f = mem_setup(12, "my.home", MEM_STOCK_EX); start(f);
+    f = mem_setup(12, "my.home"); start(f);
     for (int i = 0; i < 10; i++) { j_release(&f->memvol); f->memvol = NULL; event(f, 'T', NULL); }
     CHECK("M28 bounded re-applies", f->mem_sets == 1 + 5 && f->restarts == 1 + 5); teardown(f);
     /* configd not ready at boot: retried soon, bounded */
-    f = mem_setup(12, "my.home", MEM_STOCK_EX); f->mem_get_fail = 2; start(f); pump();
+    f = mem_setup(12, "my.home"); f->mem_get_fail = 2; start(f); pump();
     CHECK("M30 retried until configd answers", f->memvol && f->restarts == 1 && f->mem_sets == 1 && f->mem_gets >= 3);
     teardown(f);
-    f = mem_setup(12, "my.home", MEM_STOCK_EX); f->mem_get_fail = 1000; start(f); pump(); pump();
+    f = mem_setup(12, "my.home"); f->mem_get_fail = 1000; start(f); pump(); pump();
     CHECK("M30 retries are bounded", f->mem_gets == 1 + 5 && f->mem_sets == 0 && f->restarts == 0); teardown(f);
     /* a set upgraded from 9.x: our link and copy are removed once, nothing else */
-    f = mem_setup(12, "my.home", MEM_STOCK_EX); file(ours_file(f), "{}"); CHECK("M31 link", !symlink(ours_file(f), f->mem_link));
+    f = mem_setup(12, "my.home"); file(ours_file(f), "{}"); CHECK("M31 link", !symlink(ours_file(f), f->mem_link));
     start(f);
     CHECK("M31 old link and copy removed", no_keep(f)); CHECK("M31 only the configd restart", f->restarts == 1 && f->memvol); teardown(f);
-    f = mem_setup(12, "my.home", MEM_STOCK_EX); file(f->mem_link, "{\"mine\":true}"); file(ours_file(f), "{}"); start(f);
+    f = mem_setup(12, "my.home"); file(f->mem_link, "{\"mine\":true}"); file(ours_file(f), "{}"); start(f);
     t = watch_read(f->mem_link); CHECK("M31 a foreign file stays", eq(t, "{\"mine\":true}") && !g_file_test(ours_file(f), G_FILE_TEST_EXISTS)); g_free(t); teardown(f);
-    f = mem_setup(12, NULL, MEM_STOCK_EX); file(ours_file(f), "{}"); CHECK("M31 link", !symlink(ours_file(f), f->mem_link));
+    f = mem_setup(12, NULL); file(ours_file(f), "{}"); CHECK("M31 link", !symlink(ours_file(f), f->mem_link));
     start(f); CHECK("M31 no choice: old link removed, no restart", no_keep(f) && f->restarts == 0); teardown(f);
     /* a stock home chosen on 10+ */
-    f = mem_setup(12, STOCK, MEM_STOCK_EX); start(f); CHECK("M29 stock home: no write", f->mem_sets == 0 && f->restarts == 0); teardown(f);
-}
-static unsigned log_count(Fixture *f, const char *text) {
-    char *log = watch_read(f->c.log); unsigned n = 0;
-    for (const char *p = log; p && (p = strstr(p, text)); p += strlen(text)) n++;
-    g_free(log); return n;
-}
-static void lg_home(Fixture *f) { /* LG Home chosen again: the choice is gone, the watcher ends clean */
-    unlink(f->w->choice_file); event(f, 'S', "{\"returnValue\":true,\"settings\":{}}");
+    f = mem_setup(12, STOCK); start(f); CHECK("M29 stock home: no write", f->mem_sets == 0 && f->restarts == 0); teardown(f);
 }
 static gboolean effective_has(Fixture *f, const char *id) { return arr_has(f->memvol ? f->memvol : f->memlayer, id); }
 static void test_keep_review(void) {
     char *t;
     /* 1: written, but never read back: the marker names it, so the undo takes it away */
-    Fixture *f = mem_setup(12, "my.home", MEM_STOCK_EX); f->mem_fail_after_set = 1000; start(f); pump();
+    Fixture *f = mem_setup(12, "my.home"); f->mem_fail_after_set = 1000; start(f); pump();
     t = watch_read(mark_file(f)); CHECK("R01 marker written before the write", t && strstr(t, "my.home")); g_free(t);
     CHECK("R01 value is in configd, no restart yet", f->memvol && f->restarts == 0);
     f->mem_get_fail = 0; f->mem_fail_after_set = 0; lg_home(f); end_watch(f);
     CHECK("R01 undo clears what was written", !f->memvol && f->restarts == 1 && !g_file_test(mark_file(f), G_FILE_TEST_EXISTS)); teardown(f);
     /* 1: the read-back shows it later: confirmed, one restart */
-    f = mem_setup(12, "my.home", MEM_STOCK_EX); f->mem_fail_after_set = 2; start(f); pump();
+    f = mem_setup(12, "my.home"); f->mem_fail_after_set = 2; start(f); pump();
     CHECK("R01 confirmed by a later read: one restart", f->memvol && f->restarts == 1 && eq(f->w->mem_id, "my.home")); teardown(f);
     /* 1: masked: the marker still names it */
-    f = mem_setup(12, "my.home", MEM_STOCK_EX); f->mem_masked = TRUE; start(f);
+    f = mem_setup(12, "my.home"); f->mem_masked = TRUE; start(f);
     t = watch_read(mark_file(f)); CHECK("R01 masked: marker kept", t && strstr(t, "my.home")); g_free(t);
     CHECK("R01 masked: no restart", f->restarts == 0); lg_home(f); end_watch(f);
     CHECK("R01 masked: undo drops the marker, no restart", !g_file_test(mark_file(f), G_FILE_TEST_EXISTS) && f->restarts == 0); teardown(f);
     /* 2: A to B where B is already listed: A leaves */
-    f = mem_setup(12, "my.home", MEM_STOCK_EX); jarray_append(f->memlayer, jstring_create("other.home")); start(f);
+    f = mem_setup(12, "my.home"); jarray_append(f->memlayer, jstring_create("other.home")); start(f);
     CHECK("R02 A listed", effective_has(f, "my.home") && f->restarts == 1);
     file(f->w->choice_file, "other.home"); settings(f, "{\"home\":\"other.home\"}");
     CHECK("R02 A is off the list", !effective_has(f, "my.home") && effective_has(f, "other.home") && f->restarts == 2);
     CHECK("R02 marker gone", !g_file_test(mark_file(f), G_FILE_TEST_EXISTS)); teardown(f);
     /* 3: a restart that always fails is bounded, with backoff */
-    f = mem_setup(6, "my.home", MEM_STOCK_EX); f->restart_fail = 1000; start(f);
+    f = mem_setup(6, "my.home"); leftover(f); f->restart_fail = 1000; start(f);
     CHECK("R03 first attempt", f->restarts == 1);
     for (int i = 0; i < 5; i++) event(f, 'A', "{}");
     CHECK("R03 backoff: nothing at once", f->restarts == 1);
@@ -1492,9 +1474,9 @@ static void test_keep_review(void) {
     CHECK("R03 given up once in the log", log_count(f, "not trying again") == 1);
     CHECK("R03 still owed on disk", g_file_test(path(f, f->c.state_dir, "keep-restart"), G_FILE_TEST_EXISTS)); teardown(f);
     /* 3: the backoff drives its own timer, not the 300 s check or an app event */
-    f = mem_setup(6, "my.home", MEM_STOCK_EX); f->restart_fail = 1000; f->w->c.mem_backoff_s = 0; start(f); pump(); pump(); pump(); pump(); pump(); pump();
+    f = mem_setup(6, "my.home"); leftover(f); f->restart_fail = 1000; f->w->c.mem_backoff_s = 0; start(f); pump(); pump(); pump(); pump(); pump(); pump();
     CHECK("R03 timer retries on its own, within the cap", f->restarts == 5); teardown(f);
-    f = mem_setup(6, "my.home", MEM_STOCK_EX); f->restart_fail = 1000; start(f);
+    f = mem_setup(6, "my.home"); leftover(f); f->restart_fail = 1000; start(f);
     CHECK("R03 a timer is armed for 60 s", f->restarts == 1 && f->w->mem_restart_source && f->w->mem_restart_delay_ms == 60000);
     f->clock += 61; event(f, 'T', NULL);
     CHECK("R03 then 120 s", f->restarts == 2 && f->w->mem_restart_delay_ms == 120000);
@@ -1502,7 +1484,8 @@ static void test_keep_review(void) {
     CHECK("R03 success cancels the timer", f->restarts == 3 && !f->w->mem_restart_source); teardown(f);
     /* 3: an undo whose restart fails is owed to the next watcher, which does it once */
     for (int major = 6; major <= 12; major += 6) {
-        f = mem_setup(major, "my.home", MEM_STOCK_EX); start(f); CHECK("R04 set up", f->restarts == 1);
+        f = mem_setup(major, "my.home"); start(f); CHECK("R04 set up", f->restarts == (major <= 9 ? 0 : 1));
+        if (major <= 9) { leftover(f); f->restarts = 1; } /* the same count on both: one restart behind them */
         f->restart_fail = 1000; lg_home(f); end_watch(f);
         CHECK("R04 undo restart failed", f->restarts == 2 && no_keep(f) && g_file_test(path(f, f->c.state_dir, "keep-restart"), G_FILE_TEST_EXISTS));
         f->restart_fail = 0; hc_watch_free(f->w); new_watch(f, TRUE); start(f);
@@ -1511,33 +1494,26 @@ static void test_keep_review(void) {
         CHECK("R04 and not again", f->restarts == 3); teardown(f);
     }
     /* 4: a boot on 10+ finds no volatile value: not a drop, no reapply used */
-    f = mem_setup(12, "my.home", MEM_STOCK_EX); start(f);
+    f = mem_setup(12, "my.home"); start(f);
     j_release(&f->memvol); f->memvol = NULL; reboot(f);
     CHECK("R05 written again", f->memvol && f->restarts == 2);
     CHECK("R05 no reapply used", f->w->mem_reapplies == 0 && !log_count(f, "dropped our")); teardown(f);
     /* 5: only an app SAM confirms as installed is added */
     for (int major = 6; major <= 12; major += 6) {
-        f = mem_setup(major, "unknown.app", MEM_STOCK_EX); start(f);
+        f = mem_setup(major, "unknown.app"); start(f);
         CHECK("R06 unknown app: nothing added", no_keep(f) && f->restarts == 0 && f->mem_sets == 0);
         settings(f, "{\"home\":\"unknown.app\"}"); event(f, 'T', NULL);
         CHECK("R06 still nothing on settings and ticker", no_keep(f) && f->restarts == 0 && f->mem_sets == 0); teardown(f);
-        f = mem_setup(major, "my.home", MEM_STOCK_EX); f->silent = 1; start(f);
+        f = mem_setup(major, "my.home"); f->silent = 1; start(f);
         CHECK("R06 no answer from SAM: nothing added", no_keep(f) && f->restarts == 0 && f->mem_sets == 0); teardown(f);
     }
-    /* 8: a cause is logged once per run */
-    f = mem_setup(6, "my.home", NULL); start(f); for (int i = 0; i < 3; i++) { event(f, 'T', NULL); event(f, 'A', "{}"); }
-    CHECK("R07 missing stock file logged once", log_count(f, "no readable") == 1); teardown(f);
-    f = mem_setup(6, "my.home", "not json"); start(f); for (int i = 0; i < 3; i++) event(f, 'T', NULL);
-    CHECK("R07 bad stock file logged once", log_count(f, "not a JSON object") == 1); teardown(f);
-    f = mem_setup(6, "my.home", MEM_STOCK_EX); mkdir_p(path(f, f->c.state_dir, "memorymanager-conf.json.tmp")); start(f); for (int i = 0; i < 3; i++) event(f, 'T', NULL);
-    CHECK("R07 write failure logged once", log_count(f, "cannot write") == 1 && f->restarts == 0); teardown(f);
     /* 9: another component's volatile value survives the undo */
-    f = mem_setup(12, "my.home", MEM_STOCK_EX); start(f);
+    f = mem_setup(12, "my.home"); start(f);
     jarray_append(f->memvol, jstring_create("other.vol")); lg_home(f); end_watch(f);
     CHECK("R08 ours is off, the other value stays", f->memvol && effective_has(f, "other.vol") && !effective_has(f, "my.home") && effective_has(f, "com.webos.app.home")); teardown(f);
     /* 10: how memchute is restarted: systemctl, else initctl restart then start, else nothing to run */
     for (int variant = 0; variant < 4; variant++) {
-        f = mem_setup(6, "my.home", MEM_STOCK_EX);
+        f = mem_setup(6, "my.home"); leftover(f);
         char *dir = g_path_get_dirname(f->mem_link), *sc = g_build_filename(dir, "systemctl", NULL), *ic = g_build_filename(dir, "initctl", NULL);
         char *scs = g_strdup_printf("%s/none %s", dir, sc);
         if (variant == 0) { file(sc, "#!/bin/sh\n"); chmod(sc, 0755); }

@@ -197,9 +197,9 @@ static void test_runtime(int mode) {
      * directory would let the real watcher restart memchute on the machine running the test (through qemu's
      * guest systemctl, over this PC's D-Bus: polkit prompts). The stubs name executables that do not exist. */
     char *systemctl=g_build_filename(root,"bin/systemctl",NULL),*initctl=g_build_filename(root,"bin/initctl",NULL);
-    char *mem_stock=g_build_filename(root,"palm/memorymanager-conf.json",NULL),*mem_link=g_build_filename(root,"home-root/memorymanager-conf.json",NULL);
+    char *mem_link=g_build_filename(root,"home-root/memorymanager-conf.json",NULL);
     char *apps=g_build_filename(root,"apps",NULL),*proc=g_build_filename(root,"proc",NULL);
-    config.systemctl=systemctl;config.initctl=initctl;config.mem_stock=mem_stock;config.mem_link=mem_link;
+    config.systemctl=systemctl;config.initctl=initctl;config.mem_link=mem_link;
     config.app_dirs=config.install_dirs=apps;config.proc=proc;
     mkdir_p(apps);mkdir_p(proc);
     config.confirm_ms=config.preload_retry_ms=config.preload_settle_ms=config.notify_retry_ms=0;
@@ -221,11 +221,11 @@ static void test_runtime(int mode) {
     {   /* guard: every path and command the watcher may use is inside the test root */
         const char *used[]={config.luna_send,config.state_dir,config.release_file,config.app_dir,config.override,config.init_link,config.runtime,
             config.access_script,config.scripts_dir,config.gate_binary,config.gate_dir,config.proc,config.log,config.systemctl,config.initctl,
-            config.mem_stock,config.mem_link,config.app_dirs,config.install_dirs,NULL};
+            config.mem_link,config.app_dirs,config.install_dirs,NULL};
         gboolean inside=TRUE;
         for(int i=0;used[i];i++) if(!g_str_has_prefix(used[i],root) && used[i]!=config.luna_send) { inside=FALSE;printf("outside the test root: %s\n",used[i]); }
         CHECK("watcher config stays inside the test root",inside);
-        if(!inside) { g_free(systemctl);g_free(initctl);g_free(mem_stock);g_free(mem_link);g_free(apps);g_free(proc); return; }
+        if(!inside) { g_free(systemctl);g_free(initctl);g_free(mem_link);g_free(apps);g_free(proc); return; }
     }
     int rc=hc_watch_run(&config,mode==5);
     if(!ticks)g_source_remove(driver);
@@ -250,7 +250,7 @@ static void test_runtime(int mode) {
     CHECK("W14 exit preload",count_calls("setPreloadPolicy")>=1);
     j_release(&record);j_release(&filters);fixture_close();
     watch_remove_tree(root);
-    g_free(systemctl);g_free(initctl);g_free(mem_stock);g_free(mem_link);g_free(apps);g_free(proc);
+    g_free(systemctl);g_free(initctl);g_free(mem_link);g_free(apps);g_free(proc);
     g_free(gate_dir);g_free(gate_binary);g_free(cached);g_free(common);g_free(access_source);g_free(home);g_free(binary);g_free(access);g_free(scripts);g_free(rt);g_free(log);g_free(link);g_free(override);g_free(app);g_free(os);g_free(state);g_free(root);
 }
 int main(int argc,char **argv) {

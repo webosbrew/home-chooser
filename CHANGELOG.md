@@ -5,6 +5,18 @@ All notable changes to Home Chooser are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-25
+
+### Removed
+
+- The memory manager keep list on webOS 4.0 to 9.x, added in 0.3.0. The way 0.3.0 set it up, with a link, left the TV's memory manager without a policy: it stopped closing background apps, and TVs with little memory could fill up and freeze ([#30](https://github.com/webosbrew/home-chooser/issues/30)). The TV can close your launcher again when another app opens, as before 0.3.0. webOS 10 and later are not affected and unchanged.
+
+### Fixed
+
+- Updating removes the link and file that 0.3.0 left on webOS 4.0 to 9.x and restarts the memory manager. This happens when the TV next restarts after the update, so restart it once.
+- Launchers subscribed to the app list or the running apps get every change, not only the first reply.
+- On webOS 10 and later, LG Home stays out of the preload list after the memory manager restarts.
+
 ## [0.3.0] - 2026-11-24
 
 ### Added
@@ -81,7 +93,8 @@ The first release.
 - Never close an app while Home Chooser's panel is on screen. A change of Home, LG Home included, leaves the launcher it replaces to the watcher, which closes it once the panel is gone and another full-screen app is in front, at most once per change; the stock Home closes on 6–9 and 10+ wait for the panel too. Before, closing the old launcher under the panel let SAM bring up its idle app (the last input under an overlay launcher) and the panel closed before its "Done" toast.
 - On webOS 6 through 9, when a firmware update leaves the stock `systemUi.js` with a `launchHomeApp` Home Chooser does not recognise (or unreadable), Home opens LG Home: the home gate is no longer mounted while the Home key filter is stock, and returns with the redirect once the shape is known. After an update to webOS 10 or later, the generated key filters and the stock snapshot of the old install are removed.
 
-[Unreleased]: https://github.com/webosbrew/home-chooser/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/webosbrew/home-chooser/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/webosbrew/home-chooser/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/webosbrew/home-chooser/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/webosbrew/home-chooser/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/webosbrew/home-chooser/compare/v0.1.2...v0.2.0
