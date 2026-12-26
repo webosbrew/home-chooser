@@ -119,6 +119,7 @@ static void restart_if_owed(HCWatch *w)
         w->mem_owed = FALSE; w->mem_rs_fail = 0; w->mem_rs_next = 0;
         char *p = state_file(w, MEM_OWED); unlink(p); g_free(p);
         restart_timer_cancel(w);
+        preload_reapply(w);
         return;
     }
     gint64 wait_s = (gint64)w->c.mem_backoff_s << w->mem_rs_fail;

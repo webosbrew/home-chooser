@@ -130,6 +130,12 @@ static void test_client(void) {
     char *s=hc_luna_call(SETTINGS "getSystemSettings",RECORD_GET,2,c);CHECK("bounded reply",s&&strstr(s,"true"));g_free(s);
     CHECK("allowlist rejects",hc_luna_call("luna://bad/method","{}",1,c)==NULL);
     s=hc_luna_call(HC_LAST_INPUT_URI,HC_LAST_INPUT_PAYLOAD,2,c);CHECK("allowlist has eim getLastInput",s&&strstr(s,"true"));g_free(s);
+    {   /* W21: another component took over SIGCHLD (a GLib child watch, the bus library): a one-shot still ends, from its exit being polled */
+        struct sigaction dfl={0},ours;sigemptyset(&dfl.sa_mask);dfl.sa_handler=SIG_DFL;sigaction(SIGCHLD,&dfl,&ours);
+        gint64 t0=g_get_monotonic_time();s=hc_luna_call(SETTINGS "getSystemSettings",RECORD_GET,5,c);
+        CHECK("W21 one-shot ends without SIGCHLD",s&&strstr(s,"true")&&g_get_monotonic_time()-t0<2*G_USEC_PER_SEC);g_free(s);
+        sigaction(SIGCHLD,&ours,NULL);CHECK("W21 one-shot reaped",no_children());
+    }
     const char *tests[]={"garbage","no-newline","false","fail"};
     for(unsigned i=0;i<G_N_ELEMENTS(tests);i++) {
         char *payload=g_strdup_printf("{\"test\":\"%s\"}",tests[i]);s=hc_luna_call(SAM "getAppInfo",payload,2,c);
@@ -187,6 +193,15 @@ static void test_runtime(int mode) {
     config.gate_dir=gate_dir;config.gate_binary=gate_binary;
     config.state_dir=state;config.release_file=os;config.app_dir=app;config.override=override;config.init_link=link;
     config.log=log;config.runtime=rt;config.scripts_dir=scripts;config.access_script=access;
+    /* Nothing of the host may be reachable from here: a default systemctl, initctl, memory-manager file or app
+     * directory would let the real watcher restart memchute on the machine running the test (through qemu's
+     * guest systemctl, over this PC's D-Bus: polkit prompts). The stubs name executables that do not exist. */
+    char *systemctl=g_build_filename(root,"bin/systemctl",NULL),*initctl=g_build_filename(root,"bin/initctl",NULL);
+    char *mem_link=g_build_filename(root,"home-root/memorymanager-conf.json",NULL);
+    char *apps=g_build_filename(root,"apps",NULL),*proc=g_build_filename(root,"proc",NULL);
+    config.systemctl=systemctl;config.initctl=initctl;config.mem_link=mem_link;
+    config.app_dirs=config.install_dirs=apps;config.proc=proc;
+    mkdir_p(apps);mkdir_p(proc);
     config.confirm_ms=config.preload_retry_ms=config.preload_settle_ms=config.notify_retry_ms=0;
     config.recheck_s=mode==6?1:300;config.preload=TRUE;config.stock_js=stock_js;
     write_file(home,"my.home");write_file(os,mode==5?"Rockhopper release 8.0.0-1 (t)\n":"Rockhopper release 11.0.0-1 (t)\n");mkdir_p(app);
@@ -203,6 +218,15 @@ static void test_runtime(int mode) {
     char *mapped=NULL,*copy=NULL;gsize mapped_size=0,copy_size=0;
     CHECK("W02 running image readable before unlink",g_file_get_contents("/proc/self/exe",&mapped,&mapped_size,NULL));
     guint driver=g_timeout_add(10,runtime_drive,NULL);
+    {   /* guard: every path and command the watcher may use is inside the test root */
+        const char *used[]={config.luna_send,config.state_dir,config.release_file,config.app_dir,config.override,config.init_link,config.runtime,
+            config.access_script,config.scripts_dir,config.gate_binary,config.gate_dir,config.proc,config.log,config.systemctl,config.initctl,
+            config.mem_link,config.app_dirs,config.install_dirs,NULL};
+        gboolean inside=TRUE;
+        for(int i=0;used[i];i++) if(!g_str_has_prefix(used[i],root) && used[i]!=config.luna_send) { inside=FALSE;printf("outside the test root: %s\n",used[i]); }
+        CHECK("watcher config stays inside the test root",inside);
+        if(!inside) { g_free(systemctl);g_free(initctl);g_free(mem_link);g_free(apps);g_free(proc); return; }
+    }
     int rc=hc_watch_run(&config,mode==5);
     if(!ticks)g_source_remove(driver);
     load_state();
@@ -226,6 +250,7 @@ static void test_runtime(int mode) {
     CHECK("W14 exit preload",count_calls("setPreloadPolicy")>=1);
     j_release(&record);j_release(&filters);fixture_close();
     watch_remove_tree(root);
+    g_free(systemctl);g_free(initctl);g_free(mem_link);g_free(apps);g_free(proc);
     g_free(gate_dir);g_free(gate_binary);g_free(cached);g_free(common);g_free(access_source);g_free(home);g_free(binary);g_free(access);g_free(scripts);g_free(rt);g_free(log);g_free(link);g_free(override);g_free(app);g_free(os);g_free(state);g_free(root);
 }
 int main(int argc,char **argv) {

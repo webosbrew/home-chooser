@@ -39,6 +39,7 @@ struct HCSubscription {
     GString *json;
     int depth;
     gboolean quoted, escaped, overflow;
+    guint poll; /* a one-shot child whose output ended: its exit is polled (see maybe_end) */
 };
 
 /* GLib's child-watch helper starts a signal worker thread. Use a self-pipe and
@@ -65,9 +66,27 @@ static void reap(HCSubscription *s, gboolean kill_child)
         g_spawn_close_pid(s->pid);
     }
 }
+static void maybe_end(HCSubscription *s);
+/* A one-shot's exit is not left to SIGCHLD alone. In the launcher service on webOS 6 and 10 its exit was
+ * never seen (the read timed out, so a subscribed list got its first reply and no more) while the same
+ * command read fine from a shell; a SIGCHLD handler of another component replacing ours is the likely
+ * cause, not shown. Once its output has ended the child is about to exit; ask for it until it has. */
+static gboolean poll_exit(gpointer context)
+{
+    HCSubscription *s = context;
+    reap(s, FALSE);
+    if (!s->exited) return G_SOURCE_CONTINUE;
+    s->poll = 0;
+    maybe_end(s);
+    return G_SOURCE_REMOVE;
+}
 static void maybe_end(HCSubscription *s)
 {
     if (s->ended) return;
+    if (s->one_shot && s->eof && !s->exited) {
+        reap(s, FALSE);
+        if (!s->exited && !s->poll) { s->poll = g_timeout_add(20, poll_exit, s); return; }
+    }
     if (s->one_shot ? (s->eof && s->exited) : (s->eof || s->exited)) {
         /* An EOF child can still be alive (stdout closed before a hang). */
         if (!s->one_shot) reap(s, TRUE);
@@ -181,6 +200,7 @@ void hc_luna_cancel(HCSubscription *s)
 {
     if (!s) return;
     s->client->children = g_list_remove(s->client->children, s);
+    if (s->poll) g_source_remove(s->poll);
     ChildIO *streams[] = {&s->out, &s->err};
     for (unsigned i = 0; i < G_N_ELEMENTS(streams); i++) {
         ChildIO *io = streams[i];

@@ -14,6 +14,8 @@ All notable changes to Home Chooser are recorded here. The format follows
 ### Fixed
 
 - Updating removes the link and file that 0.3.0 left on webOS 4.0 to 9.x and restarts the memory manager. This happens when the TV next restarts after the update, so restart it once.
+- Launchers subscribed to the app list or the running apps get every change, not only the first reply.
+- On webOS 10 and later, LG Home stays out of the preload list after the memory manager restarts.
 
 ## [0.3.0] - 2026-11-24
 

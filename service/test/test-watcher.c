@@ -972,6 +972,18 @@ static void test_previous(void) {
     CHECK("P08 merged and held again", f->w->prev_hold && f->w->prev_ids->len == 2);
     life(f, HC_APP_ID, "close"); CHECK("P08 old launcher in front: only the other closed", count_of(f->closed, "older.home") == 1 && !count_of(f->closed, "old.home"));
     front(f, "my.home"); CHECK("P08 both once", count_of(f->closed, "older.home") == 1 && count_of(f->closed, "old.home") == 1); teardown(f);
+    /* P08b: a change with the very same mtime as our own last save (the kernel's clock is coarse) is still read. */
+    f = switch_setup(9, "my.home", "old.home\n", "old.home"); start(f); life(f, HC_APP_ID, "close");
+    {
+        struct stat st; char *pf = previous_file(f);
+        CHECK("P08b stat", !stat(pf, &st));
+        struct timeval tv[2] = {{st.st_atime, 0}, {st.st_mtim.tv_sec, st.st_mtim.tv_nsec / 1000}};
+        file(pf, "older.home\n");
+        CHECK("P08b same mtime", !utimes(pf, tv));
+        settings(f, "{\"home\":\"my.home\"}");
+        CHECK("P08b read although mtime is unchanged", f->w->prev_hold && f->w->prev_ids->len == 2);
+    }
+    teardown(f);
     /* P09: LG Home chosen again (no choice): the watcher stays only to close, then exits. */
     for (int major = 5; major <= 12; major++) {
         f = switch_setup(major, NULL, "old.home\n", "old.home"); record(f, "{\"home\":\"com.webos.app.home\"}");
@@ -1284,6 +1296,22 @@ static void live_on(Fixture *f) {
     file(f->w->choice_file, "other.home"); settings(f, "{\"home\":\"other.home\"}");
     event(f, 'T', NULL);
 }
+/* memchute's restart makes the preload manager forget the policy (measured on 10.3.1 and 6.x): sent again.
+ * On 6 to 9 the only restart left is the cleanup of 0.3.0's link; on 10+ the configd keep list restarts it. */
+static void test_preload_after_restart(void) {
+    for (int major = 6; major <= 9; major += 3) {
+        Fixture *f = mem_setup(major, "my.home"); leftover(f); start(f);
+        CHECK("M40 the cleanup restart came first, then the policy went out once", f->restarts == 1 && f->preload_off == 1);
+        teardown(f);
+    }
+    Fixture *f = mem_setup(12, "my.home"); start(f);
+    CHECK("M40 the policy went out once (the boot restart came first)", f->restarts == 1 && f->preload_off == 1);
+    choice(f, "other.home"); event(f, 'A', "{}");
+    CHECK("M40 a later restart (a new launcher): the policy is sent again", f->restarts == 2 && f->preload_off == 2);
+    choice(f, STOCK); event(f, 'A', "{}");
+    CHECK("M40 an undo restart with the policy back on sends nothing more", f->preload_off == 2 && f->preload_on == 1);
+    teardown(f);
+}
 static void test_keep_file(void) {
     for (int major = 4; major <= 9; major++) {
         /* an upgrade from 0.3.0: link and copy go, one restart */
@@ -1514,6 +1542,6 @@ static void test_end_log(void) {
 int main(int argc,char **argv) {
     if(argc!=2 && argc!=3)return 2;
     base=argv[1]; known_stock=argc>2?argv[2]:NULL; setbuf(stdout,NULL);
-    test_choices(); test_record(); test_backoff(); test_profiles(); test_idle_app();test_remove_return(); test_stock_variant(); test_baked(); test_unknown_shape(); test_uninstall(); test_leftover(); test_restore_races(); test_notifications(); test_preload_close(); test_gate(); test_gate_close(); test_gate_relaunch(); test_gate_ran(); test_last_input(); test_previous(); test_gate_overlay(); test_key_follow(); test_webos40(); test_keep_file(); test_keep_file_edges(); test_keep_configd(); test_keep_review(); test_end_log();
+    test_choices(); test_record(); test_backoff(); test_profiles(); test_idle_app();test_remove_return(); test_stock_variant(); test_baked(); test_unknown_shape(); test_uninstall(); test_leftover(); test_restore_races(); test_notifications(); test_preload_close(); test_gate(); test_gate_close(); test_gate_relaunch(); test_gate_ran(); test_last_input(); test_previous(); test_gate_overlay(); test_key_follow(); test_webos40(); test_keep_file(); test_preload_after_restart(); test_keep_file_edges(); test_keep_configd(); test_keep_review(); test_end_log();
     printf("%u passed, %u failed (native watcher)\n",checks-failures,failures); return failures?1:0;
 }

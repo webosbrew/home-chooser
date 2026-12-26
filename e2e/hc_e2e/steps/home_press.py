@@ -7,6 +7,17 @@ from ..constants import FULLHOME, STOCK
 from ..evidence import home_input_command, messages_command
 
 
+# sam's record of the Home key reaching the stock home, as an ERE for grep.  6.x and 7.6 and later: surface-manager's
+# launchDefaultApp {"category":"home",...homeKey}.  7.3 and 7.4 (w22p-mullet73, w22o-mullet run 2026-12-21) log
+# neither; there the key filter launches the home app and sam records it as
+#   LSM S-KEYFILTER {"appId":"com.webos.app.home","params":"{\"activateType\":\"home\",\"launchType\":\"homeKey\"}"} launch
+#   SAM NL_APP_LAUNCH_BEGIN {"app_id":"com.webos.app.home","caller_id":"com.webos.surfacemanager","mode":"hotKey"}
+# (Home is a window of its own type there: getForegroundAppInfo keeps naming the app beneath.)
+HOME_KEY_PATTERN = ('launchDefaultApp.*homeKey|homeKey.*launchDefaultApp|RelaunchAsCommon.*com.webos.app.home|'
+                    'S-KEYFILTER [{]"appId":"com.webos.app.home".*homeKey.*launch$|'
+                    'NL_APP_LAUNCH_BEGIN [{]"app_id":"com.webos.app.home","caller_id":"com.webos.surfacemanager","mode":"hotKey"')
+
+
 class HomePress:
     """The Home press and its non-visual launch proof (sam lines, life events)."""
 
@@ -145,8 +156,7 @@ class HomePress:
         stock home: surface-manager's launchDefaultApp {"category":"home",...homeKey}, or sam's
         relaunch of com.webos.app.home."""
         # webOS 4.0 has no Home app: stock Home is the compositor's ribbon, which logs NL_HOME_SHOWN (no SAM launch)
-        pattern = pattern or ('NL_HOME_SHOWN' if self.filter_only else
-                              'launchDefaultApp.*homeKey|homeKey.*launchDefaultApp|RelaunchAsCommon.*com.webos.app.home')
+        pattern = pattern or ('NL_HOME_SHOWN' if self.filter_only else HOME_KEY_PATTERN)
         rc, out = self.dev.sh((messages_command() + " | awk '$1 >= \"%s\"' | grep -E '%s' | tail -n 8")
                               % (mark, pattern))
         return [l for l in out.splitlines() if l.strip()]

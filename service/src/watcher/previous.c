@@ -54,21 +54,37 @@ static char *ids_text(HCWatch *w, const char *separator)
         g_string_append_printf(s, "%s%s", i ? separator : "", (char *)g_ptr_array_index(w->prev_ids, i));
     return g_string_free(s, FALSE);
 }
-static gint64 file_mtime(const char *p)
+/* Whether the file differs from the last look: mtime, but also inode and size. The kernel stamps mtime with
+ * a coarse clock (a few ms), so a write right after the watcher's own save can carry the same mtime; such a
+ * write replaces the file (rename), so its inode or size differs. */
+static gboolean file_changed(HCWatch *w, const char *p, gint64 *mtime)
 {
     struct stat st;
-    return stat(p, &st) ? -1 : (gint64)st.st_mtim.tv_sec * G_USEC_PER_SEC + st.st_mtim.tv_nsec / 1000;
+    guint64 ino = 0, size = 0;
+    *mtime = -1;
+    if (!stat(p, &st)) {
+        *mtime = (gint64)st.st_mtim.tv_sec * G_USEC_PER_SEC + st.st_mtim.tv_nsec / 1000;
+        ino = st.st_ino; size = st.st_size;
+    }
+    gboolean changed = *mtime != w->prev_mtime || ino != w->prev_ino || size != w->prev_size;
+    w->prev_ino = ino; w->prev_size = size;
+    return changed;
+}
+/* Remember the file as it is now: our own write is not a change to read again. */
+static void file_seen(HCWatch *w, const char *p)
+{
+    gint64 m; (void)file_changed(w, p, &m); w->prev_mtime = m;
 }
 /* The list back to the file, or no file when nothing is left and the hold is over. */
 static void ids_save(HCWatch *w)
 {
     char *p = previous_path(w);
     if (!ids_count(w) && !w->prev_hold) {
-        unlink(p); w->prev_mtime = -1;
+        unlink(p); w->prev_mtime = -1; w->prev_ino = w->prev_size = 0;
     } else {
         char *text = ids_text(w, "\n"), *line = ids_count(w) ? g_strconcat(text, "\n", NULL) : g_strdup("");
         if (!write_atomic(p, line, strlen(line))) watch_log(w, "previous launcher: cannot write %s", p);
-        w->prev_mtime = file_mtime(p);
+        file_seen(w, p);
         g_free(text); g_free(line);
     }
     g_free(p);
@@ -90,8 +106,8 @@ static char *foreground_id(HCWatch *w, gboolean *answered)
 void previous_load(HCWatch *w)
 {
     char *p = previous_path(w);
-    gint64 mtime = file_mtime(p);
-    if (mtime == w->prev_mtime) { g_free(p); return; }
+    gint64 mtime;
+    if (!file_changed(w, p, &mtime)) { g_free(p); return; }
     w->prev_mtime = mtime;
     if (mtime < 0) {
         /* Removed behind our back (Home Chooser uninstalled, or by hand): nothing to hold or close. */
@@ -105,7 +121,7 @@ void previous_load(HCWatch *w)
     if (boot > 0 && mtime / G_USEC_PER_SEC < boot) {
         watch_log(w, "previous launcher: %s was written before this boot; dropped", p);
         hold_end(w); if (w->prev_ids) g_ptr_array_set_size(w->prev_ids, 0);
-        unlink(p); w->prev_mtime = -1;
+        unlink(p); w->prev_mtime = -1; w->prev_ino = w->prev_size = 0;
         g_free(text); g_free(p); return;
     }
     char **lines = g_strsplit(text ? text : "", "\n", -1);

@@ -32,6 +32,7 @@ struct HCWatch {
     unsigned streak;
     int preload_state; /* 0 unknown, 1 on, 2 off */
     gboolean preload_ready;
+    gboolean preload_off_sent; /* setPreloadPolicy isEnabled=false is the last policy call and it succeeded */
     unsigned preload_source, preload_attempts, preload_generation;
     GMainLoop *waiting;
     gboolean gate_active, gate_released, gate_pending; /* pending: stock Home close unconfirmed */
@@ -43,6 +44,7 @@ struct HCWatch {
     gboolean prev_hold, only_close; /* only_close: no choice stored, running only to close prev_ids */
     char *prev_front, *prev_logged;
     gint64 prev_mtime;
+    guint64 prev_ino, prev_size; /* with prev_mtime: the previous file as last read */
     gboolean gate_held_logged;
     char *gate_wait_logged; /* 6-9: the overlay launcher whose "close waits" line was logged (gate.c) */
     gboolean gate_waiting; /* the stock Home close waits for a full-screen app beneath an overlay launcher */
@@ -102,6 +104,7 @@ void check_hc(HCWatch *w);
 void repair_leftover(HCWatch *w);
 void preload_sync(HCWatch *w, int state, char why);
 void preload_follow(HCWatch *w, const char *id, char why);
+void preload_reapply(HCWatch *w);
 void close_foreground(HCWatch *w);
 int gate_apply(HCWatch *w, const char *choice);
 /* After the previous-launcher hold: the stock Home close it kept waiting, if still wanted. */

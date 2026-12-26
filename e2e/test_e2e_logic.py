@@ -398,6 +398,41 @@ class LauncherPreflight(unittest.TestCase):
         self.assertFalse(r.check.call_args.args[1])
 
 
+class HomeKeyPatternTests(unittest.TestCase):
+    """sam's record of the Home key reaching the stock home (HomePress.sam_home_lines)."""
+    # real lines, w22o-mullet (7.4.0) run 2026-12-21 at the Home press; 7.3.0 logs the same
+    KEYFILTER = ('2026-12-20T16:25:37.050954Z [80.985492099] user.info surface-manager [] LSM S-KEYFILTER '
+                 '{"appId":"com.webos.app.home","params":"{\\"activateType\\":\\"home\\",\\"launchType\\":\\"homeKey\\"}"} launch')
+    BEGIN = ('2026-12-20T16:25:37.051080Z [80.985608506] user.info sam [] SAM NL_APP_LAUNCH_BEGIN '
+             '{"app_id":"com.webos.app.home","caller_id":"com.webos.surfacemanager","mode":"hotKey"} ')
+    NOISE = ('2026-12-20T16:25:37.050954Z [80.9] user.info surface-manager [] LSM S-KEYFILTER '
+             '{"appId":"org.webosbrew.hbchannel","params":"{}"} launch',
+             '2026-12-20T16:25:37.051080Z [80.9] user.info sam [] SAM NL_APP_LAUNCH_BEGIN '
+             '{"app_id":"com.webos.app.home","caller_id":"org.webosbrew.homechooser","mode":"normal"} ',
+             '2026-12-20T16:25:37.051080Z [80.9] user.info sam [] SAM NL_APP_LAUNCH_BEGIN '
+             '{"app_id":"org.webosbrew.hbchannel","caller_id":"com.webos.surfacemanager","mode":"hotKey"} ',
+             '2026-12-20T16:25:37.052727Z [80.9] user.info sam [] SAM NATIVE_APP_HANDLER '
+             '{"app_id":"org.webosbrew.hbchannel","start_native_handler":"RelaunchAsCommon"} ver: 2')
+
+    def grep(self, line):
+        rc = subprocess.run(['grep', '-E', hc_e2e.steps.home_press.HOME_KEY_PATTERN], input=line + '\n',
+                            text=True, capture_output=True).returncode
+        return rc == 0
+
+    def test_7_3_and_7_4_lines_are_recognised(self):
+        self.assertTrue(self.grep(self.KEYFILTER))
+        self.assertTrue(self.grep(self.BEGIN.rstrip()))
+        self.assertTrue(self.grep(self.BEGIN))
+
+    def test_other_launches_are_not_the_home_key(self):
+        for line in self.NOISE:
+            self.assertFalse(self.grep(line), line)
+
+    def test_the_older_firmware_forms_still_match(self):
+        self.assertTrue(self.grep('x surface-manager launchDefaultApp {"category":"home","launchType":"homeKey"}'))
+        self.assertTrue(self.grep('x sam RelaunchAsCommon com.webos.app.home'))
+
+
 class AlertFocus(unittest.TestCase):
     def frame(self, name='reboot-alert'):
         with open(os.path.join(HERE, 'samples', name + '.json')) as f:
@@ -428,6 +463,49 @@ class AlertFocus(unittest.TestCase):
         self.assertEqual(hc_e2e.alerts.alert_focus(before, msg, 'Uninstall', 'Cancel'), ('Cancel', 'LEFT'))
         self.assertEqual(hc_e2e.alerts.alert_focus(after, msg, 'Uninstall', 'Cancel'), ('Uninstall', 'LEFT'))
         self.assertEqual(hc_e2e.alerts.alert_style_swap(before, after, 'Uninstall', 'Cancel'), 'highlighted')
+
+    def test_recorded_7_3_focused_cancel_read_as_icon_without_text(self):
+        # w22p-mullet73 run 2026-12-21: Uninstall a button, the white focused Cancel an empty-text icon, plus
+        # ghost icons of the "No Channel" box behind the alert
+        frame = self.frame('uninstall-alert-73-unread-cancel')
+        msg = 'Uninstall HC Fixture disposable?'
+        self.assertEqual(hc_e2e.alerts.alert_focus(frame, msg, 'Uninstall', 'Cancel', require_focus=False)[1], 'UP')
+        self.assertEqual(hc_e2e.alerts.alert_focus(frame, msg, 'Uninstall', 'Cancel'), ('Cancel', 'UP'))
+        # the click target is still the Uninstall button
+        row = hc_e2e.alerts.match_element(frame, 'Uninstall', 'button')
+        self.assertEqual(row['box'], [841, 495, 991, 531])
+
+    def test_unread_second_button_must_be_one_element_against_the_first(self):
+        import copy
+        msg = 'Uninstall HC Fixture disposable?'
+        call = lambda f: hc_e2e.alerts.alert_focus(f, msg, 'Uninstall', 'Cancel', require_focus=False)
+        base = self.frame('uninstall-alert-73-unread-cancel')
+        gone = copy.deepcopy(base)
+        gone['elements'] = [r for r in gone['elements'] if r['box'] != [838, 542, 995, 579]]
+        with self.assertRaises(ValueError):  # no second button at all: the ghost icons behind do not count
+            call(gone)
+        twice = copy.deepcopy(base)
+        twice['elements'].append(dict(kind='icon', text='', box=[841, 455, 991, 490], style=base['elements'][7]['style']))
+        with self.assertRaises(ValueError):  # two candidates: never guess
+            call(twice)
+        far = copy.deepcopy(base)
+        for r in far['elements']:
+            if r['box'] == [838, 542, 995, 579]:
+                r['box'] = [838, 640, 995, 677]
+        with self.assertRaises(ValueError):  # not against the first button
+            call(far)
+        small = copy.deepcopy(base)
+        for r in small['elements']:
+            if r['box'] == [838, 542, 995, 579]:
+                r['box'] = [838, 542, 880, 560]
+        with self.assertRaises(ValueError):  # not the size of a button
+            call(small)
+        other = copy.deepcopy(base)
+        for r in other['elements']:
+            if r['box'] == [838, 542, 995, 579]:
+                r['text'] = 'Delete'
+        with self.assertRaises(ValueError):  # a different label is read: not an unread button
+            call(other)
 
     def test_4_5_buttons_both_read_as_text(self):
         # w19p-goldilocks2 run 2026-11-17: both buttons are plain text with 17 px boxes, 30 px under the message
@@ -2803,7 +2881,7 @@ class HostInput(unittest.TestCase):
         self.assertEqual(sum(c[:2] == ('remote', 'layout') for c in calls), 1)
         self.assertEqual([c[3] for c in calls[1:]],
                          ['ENTER', 'ENTER', 'BACK', 'HOME', 'UP', 'DOWN', 'LEFT', 'RIGHT', *'0123456789'])
-        self.assertTrue(all(c[-2:] == ('--hold', '150') for c in calls[1:]))
+        self.assertTrue(all(c[-2:] == ('--hold', '150ms') for c in calls[1:]))
         host.mode = 'local'
         self.assertEqual(host.remote_target('vm'), 'local/vm')
 
@@ -3782,6 +3860,32 @@ class BootdFirstAppTests(unittest.TestCase):
     def test_home_without_boot_flag_is_not_the_boot_launch(self):
         text = self.START + self.TRY + self.HOME.replace(',"params":{"boot":true}', '')
         self.assertEqual(hc_e2e.releases.bootd_first_app(text)[0], 'other')
+
+    # w21n-kisscurl642 (6.4.2, N21D) run 2026-12-21: bootd's NMRM path launches Home without params, and the
+    # settings read gave homeAutoLaunch on, lgChannelAutoLaunch an error key.
+    NMRM = ('DEBUG( 38.001836017) : BootSequencer) Try to launch first app\n'
+            'DEBUG( 43.464648561) : Event) Trigger \'Hotkey\' event ({})\n'
+            'WARNING( 43.465554186) : BootSequencer) doNmrmAppLaunching\n'
+            'DEBUG( 43.465711394) : Action) Register action (Nmrm App)\n'
+            'INFO( 43.465736478) : Action) (Nmrm App) is ready to execute\n'
+            'DEBUG( 43.465787228) : Client) Call luna://com.webos.applicationManager/launch\n'
+            'DEBUG( 43.465889019) : Client) Request : {"id":"com.webos.app.home"}\n'
+            'DEBUG( 43.577617186) : Client) Response : Success ({"returnValue":true})\n'
+            'INFO( 43.577676686) : Action) Execute AbsAction (Nmrm App) response ({"returnValue":true})\n'
+            'DEBUG( 43.577775269) : Action) Set first action (Nmrm App) appId (com.webos.app.home)\n')
+
+    def test_6_4_2_nmrm_home_launch_is_the_boot_to_home(self):
+        kind, app, detail = hc_e2e.releases.bootd_first_app(self.START + self.NMRM)
+        self.assertEqual((kind, app), ('home', 'com.webos.app.home'), detail)
+        self.assertEqual(hc_e2e.releases.boot_gate_expectation(kind, app), (True, ''))
+
+    def test_plain_home_launch_without_first_action_or_with_livetv_mode_is_not_home(self):
+        no_first = self.NMRM.replace('Set first action (Nmrm App) appId (com.webos.app.home)', 'Something else')
+        self.assertEqual(hc_e2e.releases.bootd_first_app(self.START + no_first)[0], 'other')
+        self.assertEqual(hc_e2e.releases.bootd_first_app(self.START + self.LIVETV + self.NMRM)[0], 'other')
+        # the first action names another app: Live TV was the boot app
+        tv = self.NMRM.replace('com.webos.app.home', 'com.webos.app.livetv')
+        self.assertEqual(hc_e2e.releases.bootd_first_app(self.START + tv)[:2], ('other', 'com.webos.app.livetv'))
 
     def test_unreadable_evidence_is_unknown(self):
         for text in ('', 'no such file', self.START, self.START + self.TRY + self.LISTING):
