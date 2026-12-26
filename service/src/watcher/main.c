@@ -52,6 +52,16 @@ static gboolean stage_runtime(const HCWatchConfig *c)
         }
         ok = ok && copied;
     }
+    char *svc_dir = c->scripts_dir ? g_path_get_dirname(c->scripts_dir) : NULL;
+    const char *hook_roots[] = {svc_dir, c->runtime, dir, boot_dir, NULL};
+    for (int j = 0; hook_roots[j]; j++) {
+        char *source = g_build_filename(hook_roots[j], "libhomechooser-sam-hook.so", NULL);
+        char *target = g_build_filename(c->runtime, "libhomechooser-sam-hook.so", NULL);
+        gboolean copied = stage_file(source, target, 0755);
+        g_free(source); g_free(target);
+        if (copied) break;
+    }
+    g_free(svc_dir);
     g_free(exe); g_free(dir); g_free(boot_dir); return ok;
 }
 
