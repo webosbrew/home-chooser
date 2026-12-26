@@ -196,6 +196,11 @@ def bootd_first_app(text):
         app = m.group(1)
         if app == STOCK and re.search(r'"boot"\s*:\s*true', window):
             return 'home', app, 'bootd launched ' + app + ' with boot:true'
+        # 6.4.2 (N21D, NMRM boot path) launches Home as a plain {"id":"com.webos.app.home"} and records it as the
+        # first action; "do not support Home boot mode" (lgChannelAutoLaunch on) never appears with it.
+        if app == STOCK and not no_home and re.search(
+                r'Set first action \(.*\) appId \(' + re.escape(STOCK) + r'\)', ' '.join(lines[i:i + 12])):
+            return 'home', app, 'bootd launched ' + app + ' as its first action'
         return 'other', app, ('bootd launched ' + app + (' (' + no_home + ')' if no_home else ''))
     set_id = next((re.search(r'set id\s+(\S+)', l) for l in lines if 'set id' in l and 'lgChannelAutoLaunch' in l), None)
     if set_id and no_home:

@@ -93,6 +93,54 @@ def match_element(frame, text=None, role=None, region=None):
     return matches[0]
 
 
+def _box_ok(box):
+    return (isinstance(box, list) and len(box) == 4 and all(type(v) in (int, float) for v in box)
+            and box[0] < box[2] and box[1] < box[3])
+
+
+def _unread_partner(rows, known):
+    """The one element that is the second button of a pair whose first button `known` was read, when the OCR could
+    not read the second one's label.  webOS 7.3: the focused button is drawn white with a shadow and comes back as
+    kind "icon" with empty text (w22p-mullet73 run 2026-12-21: Uninstall a button, Cancel an icon of 157x37 right
+    under it).  It must have no text at all, a box of about the size of `known`, and lie directly against it
+    (stacked with the same x range, or side by side with the same y range); anything else, or more than one such
+    element, is no partner."""
+    kb = known['box']
+    kw, kh = kb[2] - kb[0], kb[3] - kb[1]
+    found = []
+    for r in rows:
+        if r is known or r.get('kind') not in ('icon', 'button', 'text') or r.get('text') not in (None, ''):
+            continue
+        b = r.get('box')
+        if not _box_ok(b):
+            continue
+        w, h = b[2] - b[0], b[3] - b[1]
+        if not (0.75 <= w / kw <= 1.33 and 0.75 <= h / kh <= 1.33):
+            continue
+        x_overlap = min(kb[2], b[2]) - max(kb[0], b[0])
+        y_overlap = min(kb[3], b[3]) - max(kb[1], b[1])
+        stacked = x_overlap >= 0.7 * min(kw, w) and 0 <= max(b[1] - kb[3], kb[1] - b[3]) <= 30
+        beside = y_overlap >= 0.7 * min(kh, h) and 0 <= max(b[0] - kb[2], kb[0] - b[2]) <= 60
+        if stacked or beside:
+            found.append(r)
+    return found[0] if len(found) == 1 else None
+
+
+def alert_button_pair(rows, canon):
+    """The alert's two buttons from the OCR rows, each with its text as the service sent it (`canon` maps the
+    casefolded label to it).  A label counts as a button whichever kind the OCR gave it (button or text).  When
+    exactly one label was read, the other is the unread-label element drawn against it (_unread_partner), if
+    there is exactly one; its label is then the other of the pair."""
+    buttons = [dict(r, text=canon[r['text'].casefold()]) for r in rows
+               if r.get('kind') in ('button', 'text') and isinstance(r.get('text'), str) and r['text'].casefold() in canon]
+    if len(buttons) == 1 and len(canon) == 2 and _box_ok(buttons[0].get('box')):
+        partner = _unread_partner(rows, next(r for r in rows if r.get('box') == buttons[0]['box']))
+        if partner is not None:
+            missing = next(v for v in canon.values() if v != buttons[0]['text'])
+            buttons.append(dict(partner, text=missing, unread=True))
+    return buttons
+
+
 def alert_focus(frame, message, target, safe, require_focus=True):
     """Fail closed on incomplete OCR, extra controls, or ambiguous contrast/geometry."""
     if not isinstance(frame, dict) or not isinstance(frame.get('elements'), list):
@@ -113,8 +161,7 @@ def alert_focus(frame, message, target, safe, require_focus=True):
     canon = {str(target).casefold(): target, str(safe).casefold(): safe}
     # The OCR also calls the unfocused button of the pair plain "text" there (the frame after the focus
     # moved: UNINSTALL a button, CANCEL a text), so an exact label counts as a button whichever kind it has.
-    buttons = [dict(r, text=canon[r['text'].casefold()]) for r in rows
-               if r.get('kind') in ('button', 'text') and isinstance(r.get('text'), str) and r['text'].casefold() in canon]
+    buttons = alert_button_pair(rows, canon)
     if len(buttons) != 2 or sorted(r.get('text', '') for r in buttons) != sorted((target, safe)):
         raise ValueError('expected exactly the two alert buttons')
     for b in buttons:
@@ -189,8 +236,7 @@ def alert_style_swap(before, after, target, safe):
     """Match reciprocal appearances with a small tolerance for OCR colour jitter."""
     def pair(frame):  # same label rules as alert_focus: any case, and a button the OCR read as text
         canon = {str(target).casefold(): target, str(safe).casefold(): safe}
-        return {canon[r['text'].casefold()]: r for r in frame['elements']
-                if r.get('kind') in ('button', 'text') and isinstance(r.get('text'), str) and r['text'].casefold() in canon}
+        return {r['text']: r for r in alert_button_pair(frame['elements'], canon)}
     a, b = pair(before), pair(after)
     for field in ('highlighted', 'disabled'):
         x, y = a[safe]['style'].get(field), a[target]['style'].get(field)

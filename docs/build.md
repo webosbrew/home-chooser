@@ -40,6 +40,8 @@ launcher contract test runs every example in `api/launcher-v1.openrpc.json` thro
 the shell suites in `service/scripts/tests/`, and
 `python3 -I -m unittest discover -s e2e -p 'test_*.py'`.
 
+The qemu tests run ARM programs against a firmware root file system, whose own `systemctl` and `initctl` would talk to the machine running the test if a path were left at its default (a restart of `memchute` through the host's D-Bus asks polkit for a password). So `ctest` runs every qemu test through `service/test/isolate.sh`, which needs [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`; Debian and Ubuntu: `apt install bubblewrap`): no network, no `/run` (so no system bus), the file system read-only apart from the test work directory and a private `/tmp`. Configuring the qemu tests fails without `bwrap` (`-DQEMU_TESTS=OFF` does not need it), and a test fails, never runs unisolated, when `bwrap` cannot create namespaces. `test-isolation` checks from inside that the bus socket is absent, only `lo` exists and writes to the work directory succeed while writes to `$HOME` and `/etc` fail. The watcher tests also keep every path the watcher may use under their own test root, and fail when one is outside it.
+
 The launcher API checks in `ctest` ([api/README.md](../api/README.md#how-it-is-checked)):
 
 | Test | Checks | Needs |

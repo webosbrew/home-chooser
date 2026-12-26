@@ -120,7 +120,14 @@ ExternalProject_Add(arm-programs
 	BUILD_BYPRODUCTS ${byproducts}
 	INSTALL_COMMAND "")
 
-set(qemu "${QEMU_ARM}" -L "${KEYFILTER_ROOTFS}")
+# Every qemu test runs through isolate.sh (bubblewrap: no network, no /run, files read-only but ${work}): the
+# guest's systemctl must never reach this machine's D-Bus. bubblewrap is required. docs/build.md.
+find_program(BWRAP bwrap)
+if(NOT BWRAP)
+	message(FATAL_ERROR "bubblewrap (bwrap) not found: the qemu service tests run isolated and need it (apt install bubblewrap), or -DQEMU_TESTS=OFF")
+endif()
+set(isolate "${CMAKE_CURRENT_SOURCE_DIR}/isolate.sh" "${work}")
+set(qemu ${isolate} "${QEMU_ARM}" -L "${KEYFILTER_ROOTFS}")
 set(system_ui "${KEYFILTER_ROOTFS}/usr/lib/qml/KeyFilters/systemUi.js")
 set(fake_luna_send "${CMAKE_CURRENT_SOURCE_DIR}/fake-luna-send.py")
 
@@ -128,6 +135,9 @@ set(fake_luna_send "${CMAKE_CURRENT_SOURCE_DIR}/fake-luna-send.py")
 add_test(NAME watcher-runtime-image COMMAND "${CMAKE_COMMAND}" -E copy "${arm}/test-watcher-luna" "${work}/watcher-test/runtime-image")
 set_tests_properties(watcher-runtime-image PROPERTIES FIXTURES_SETUP runtime-image FIXTURES_REQUIRED scratch)
 
+# The isolation itself: no system bus socket, no network, no write outside ${work}.
+add_test(NAME test-isolation COMMAND ${isolate} "${CMAKE_CURRENT_SOURCE_DIR}/isolation-check.sh" "${work}")
+set_tests_properties(test-isolation PROPERTIES FIXTURES_REQUIRED scratch)
 add_test(NAME test-homekey COMMAND ${qemu} "${arm}/test-homekey" "${work}/keyfilter-test" "${system_ui}")
 # webOS 4.0: the filter entry inserted before handleSystemKeys; the real 4.0, 4.5 and 6-9 systemUi.js files tell the modes apart (skipped when absent).
 set(fw40 "${FIRMWARES}/05.50.70.01-HE_DTV_W18R_AFAAABAA/rootfs/usr/lib/qt5/qml/KeyFilters/systemUi.js")

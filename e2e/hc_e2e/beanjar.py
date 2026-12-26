@@ -281,7 +281,7 @@ class BeanjarHost:
         if key not in self._remote_keys[vm]:
             return 1, 'remote layout %s missing key: %s' % (target, key)
         return self.display_beanjar('remote', 'press', target, key,
-                                    '--hold', str(round(timing.seconds(100))))
+                                    '--hold', '%dms' % round(timing.seconds(100)))
 
     # -- input and capture
     def sendkey(self, vm, key):

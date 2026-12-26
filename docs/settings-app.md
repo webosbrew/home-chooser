@@ -579,6 +579,7 @@ What happens to a stock home that is already running depends on the release:
   before the choice file is removed), and the Home Chooser uninstall path, which runs from the
   `/tmp` copy. A restart after a failure (exit 1) leaves the policy as it is; the new instance
   applies it again.
+* **After a `memchute` restart.** The preload manager forgets the policy when `memchute` restarts (measured on 10.3.1: `getPreloadPolicy` reads `isEnabled:true` again within seconds, and LG Home is preloaded again after its close). Each `memchute` restart the watcher makes (the launcher keep list, [Persistence](#persistence)) is therefore followed by the same `setPreloadPolicy ... isEnabled:false` when the policy had gone out and a third-party home is still chosen. A restart that undoes the keep list, with LG Home chosen again, sends nothing.
 * **At boot.** The preload manager may not answer when the boot entry starts. The policy call is
   retried every 10 s (`preload_retry_ms`), up to 12 times (`preload_tries`), until it answers
   `returnValue:true`. A 45 s settle delay (`preload_settle_ms`) then passes before a 10+ close is
