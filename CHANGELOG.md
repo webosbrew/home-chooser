@@ -7,7 +7,7 @@ All notable changes to Home Chooser are recorded here. The format follows
 
 ### Changed
 
-- On webOS 6 to 9 your launcher opens sooner after a cold boot: Home Chooser no longer waits for its "will start shortly" notice, or for a fixed 20 seconds of black screen after closing LG Home; it goes on as soon as LG Home has exited.
+- On webOS 6 to 9 your launcher opens much sooner after a cold boot: a full-screen launcher is now opened first and LG Home is closed behind it, so the screen no longer goes black in between. Home Chooser also no longer waits for its "will start shortly" notice, or for a fixed 20 seconds after closing LG Home.
 
 ### Fixed
 

@@ -212,7 +212,8 @@ flowchart TD
     retry --> run
     run -- "stock Home not running" --> confirmed(["confirmed, nothing more sent"])
     run -- "an instance is the gate itself" --> retry
-    run -- "real stock Home running" --> close["closeByAppId com.webos.app.home<br/>forceMode true"]
+    run -- "real stock Home running" --> first["full-screen launcher, LG Home or nothing in front:<br/>launch it first (noSplash: wait until in front, 8 s at most)"]
+    first --> close["closeByAppId com.webos.app.home<br/>forceMode true"]
     close -- "refused or no reply" --> retry
     close -- "returnValue true" --> settle["wait for Home's stop event, then 3 s;<br/>at most 20 s"]
     settle --> ran{"gate ran since<br/>the close?"}

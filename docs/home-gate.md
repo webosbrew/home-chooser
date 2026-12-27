@@ -146,6 +146,8 @@ mount is idempotent afterwards. The close is `running`, then `closeByAppId
 instance the preload manager started before the mount: it keeps running from the old inode until
 closed.
 
+- With a full-screen launcher chosen, the launcher is launched first and Home is closed behind it, so the screen
+  never empties: see [Launch first, then close](#launch-first-then-close).
 - While the [previous-launcher hold](settings-app.md#the-previous-launcher) is on, no attempt is made
   and nothing is counted; the first attempt follows when the hold ends (`home gate: stock Home close
   waits until Home Chooser is off screen` is logged once).
@@ -170,7 +172,9 @@ closed.
   input, full-screen: the launcher). It happens at most once per close, never when something is in front, when
   the foreground did not answer, or once the gate is unmounted or released (those and a clean end cancel the
   timer), and the decision is logged (`home gate: nothing in front after the stock Home close; launched ...`).
-  It is also skipped when the gate has already run since the close. Every gate run that opens or releases something (not a preload) rewrites `/tmp/homechooser-runtime/home-gate/decided`; if its mtime is not
+  It is also skipped when the gate has already run since the close. When a launcher was launched before the close and
+  `running` lists it, an empty foreground before the `gate_settle_ms` deadline is taken as still loading: the check
+  runs again at the deadline. Every gate run that opens or releases something (not a preload) rewrites `/tmp/homechooser-runtime/home-gate/decided`; if its mtime is not
   before the close, the watcher logs `home gate: the gate already ran since the stock Home close; nothing launched`
   and skips, without asking the foreground. `getForegroundAppInfo` can answer empty for 10+ s after a web launcher
   opened (7.6.0, 8.x), so the foreground alone would add a second, redundant launch after SAM's idle
@@ -188,6 +192,31 @@ closed.
   whose exe cannot be read, is treated the same way (conservative: not closed, stays unconfirmed).
   If any instance in the list is the gate, nothing is closed in that attempt.
 - Unmounting, a release by the gate, and any clean watcher end cancel a pending retry.
+
+### Launch first, then close
+
+With nothing in front after `closeByAppId`, the screen stays black until SAM's kill timer has ended LG Home (about
+10 s) and the gate or the settle check has launched the launcher. When the launch request reaches SAM before the close,
+the launcher (or its splash) covers the screen, stays in front through the kill and nothing comes over it (hand
+experiment, 18 of 18 runs on 6.5.2, 7.6, 8.3 and 9.2 VMs; from kernel start to the launcher visible 38.5 s became 18.0 s
+on 6.5.2 and 33 s became 18 s on 9.2).
+
+So once `running` has shown a real stock Home that may be closed, and before closing it, the watcher asks
+`getForegroundAppInfo` and, when LG Home or nothing is in front, launches the chosen launcher as
+`com.webos.applicationManager` with `{"id":…}`. Any other app in front, or no answer, closes Home with no launch: that
+close empties nothing the owner is looking at. A retried close does not launch again. An overlay launcher is unchanged.
+
+- A launcher with `noSplash: true` in its appinfo has nothing to show while it loads, and LG Home renders black once
+  it is being closed (6.5.2). The close then waits until the foreground names the launcher, at most `gate_shown_ms`
+  (8 s; 7.6 and 8.x can report an empty foreground for longer after a web launcher opened).
+- A refused launch (`returnValue` false) leaves the earlier path: close, then the exit-event and settle check below.
+  No reply is not a refusal: SAM on a slow board answers a launch late (over 8 s on 7.6.0) after acting on it.
+- One case still shows black: the launcher closed within LG Home's 10 s kill window. SAM's relaunch of Home waits for
+  the kill, so there are about 6 s of black before the gate brings the launcher back.
+- The one-off `--homekey` close after a new mount (below) does not launch the launcher.
+
+The preload-off attempt that a boot schedules waits until the current step is done while the gate is mounted. Run
+inside it, an unanswered `setPreloadPolicy` (5 s on 6.5.2) held back the close.
 
 The watcher's volatile preload-off for Home stays as it was. SAM's idle handling then goes through the
 gate.
@@ -269,5 +298,5 @@ because the daemon already stages its runtime copy in `/tmp/homechooser-runtime`
 cmake -S service/test -B build/service-host && cmake --build build/service-host
 ctest --test-dir build/service-host -R '^test-gate$'        # decision table and self-release through real luna-send children (fake-luna-send.py)
 ctest --test-dir build/service-host -R '^test-gate-mount$'  # mount/unmount, idempotence, rollback, foreign/stacked mounts, jail copies, release marker
-ctest --test-dir build/service-host -R '^test-watcher'      # G11-G24: when the watcher mounts and unmounts; the stock Home close, its retries and the wait for its exit
+ctest --test-dir build/service-host -R '^test-watcher'      # G11-G34: when the watcher mounts and unmounts; the stock Home close, launch first, its retries and the wait for its exit
 ```
