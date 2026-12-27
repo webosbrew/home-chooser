@@ -5,6 +5,10 @@ All notable changes to Home Chooser are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- On webOS 6 to 9 your launcher opens sooner after a cold boot: Home Chooser no longer waits for its "will start shortly" notice, or for a fixed 20 seconds of black screen after closing LG Home; it goes on as soon as LG Home has exited.
+
 ### Fixed
 
 - The Home key works on webOS 7.3 (firmware 03.30.14) and 6.4 (N21D): Home Chooser now checks the structure of the part of the stock key filter it edits instead of matching known firmware byte for byte.

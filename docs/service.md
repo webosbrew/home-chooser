@@ -46,6 +46,8 @@ uninstall from `/tmp`.
 
 `service/src/main.c` starts only the on-demand LS2 service, with the 24-method table.
 `daemon-main.c` owns `--boot` and `--homekey <action>`.
+Boot applies the key filter first (the boot toast is sent detached, `hc_luna_send`, and not waited for) and then starts
+the watcher, which mounts the 6–9 home gate ([At boot](home-gate.md#at-boot)).
 The daemon applies the Home redirect and runs the C watcher on a single GLib
 thread. All daemon LS2 traffic runs as `luna-send -a com.webos.applicationManager`
 children. It never registers an LS2 client.

@@ -41,7 +41,10 @@ Inside the unit, bounded calls wait for both `surfacemanager/getCurrentState` (a
 `currentState`) and configd's valid, nonempty keyFilters list. There are at most 30 attempts, with
 one second between attempts and a timeout on every call. Once a launcher redirect is certain (flag present, valid choice, generation succeeded, app installed), a
 best-effort `createToast` says “Your new home will start shortly”, with `sourceId: org.webosbrew.homechooser`, `noaction: true` and
-the privileged `com.webos.applicationManager` identity. Toast failure does not block apply.
+the privileged `com.webos.applicationManager` identity. It is sent and not waited for: a detached `luna-send` in its own
+session, bounded by `alarm(10)`, stdio on `/dev/null`, so its reply is never read and a notification service that is not up
+yet (a 6.5.2 boot spent the whole 2 s call bound on it) delays neither the filter write nor the home gate mount that
+follows. It is sent once per boot apply.
 
 After the attempt, the daemon runs the native watcher in `service/src/watcher/`
 ([service.md](service.md#native-source-layout), [Persistence](settings-app.md#persistence)).

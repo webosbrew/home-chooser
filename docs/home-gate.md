@@ -25,6 +25,10 @@ watcher opens the last input once after each boot by the same rule as the gate
 
 ## At boot
 
+The daemon's boot order is: wait for the compositor and configd, send the boot toast without waiting for it, write and
+read back the volatile keyFilters list, then start the watcher, whose start-up check mounts the gate and closes a stock
+Home that is running. The gate is mounted only after the filter write is confirmed.
+
 At boot on 6.x to 9.x the launcher appears where LG Home would have. The first app of a boot is
 bootd's choice, not SAM's: bootd (`/var/log/bootd.log`) reads `general/homeAutoLaunch` and
 `general/lgChannelAutoLaunch`. With `homeAutoLaunch` on and `lgChannelAutoLaunch` off it launches
@@ -151,8 +155,14 @@ closed.
   attempt, counts none and starts no timer meanwhile, and logs `home gate: stock Home close waits: overlay
   launcher <id> in front (<app or nothing> beneath)` once per choice. A full-screen launcher is not
   affected. See [Close later under an overlay launcher](settings-app.md#close-later-under-an-overlay-launcher-webos-6-to-9).
-- After a close that confirmed by `closeByAppId` (Home really was running), the watcher waits
-  `gate_settle_ms` (20 s) and asks `getForegroundAppInfo` once. SAM does not always relaunch after
+- After a close that confirmed by `closeByAppId` (Home really was running), the watcher waits for Home
+  to exit and then asks `getForegroundAppInfo` once. SAM's `getAppLifeEvents` `stop` for
+  `com.webos.app.home` brings the check forward to `gate_stopped_ms` (3 s) later, which leaves SAM's own
+  idle relaunch time to run the gate. The life events are subscribed after the start-up close, so once
+  they are, the watcher also reads `running` once: a Home that is already gone counts as stopped. With
+  neither (no event, no answer, subscription lost) the check runs `gate_settle_ms` (20 s) after the close,
+  and a `stop` never moves it later than that. On 6.5.2 at boot SAM killed Home only about 10 s after the
+  close (its kill timer). SAM does not always relaunch after
   that close: on 6.5.2 at boot it logged `LAUNCH_LASTAPP on_foreground_null triggered` about 10 s
   after the close and launched nothing, leaving a black screen until HOME, while 7.6.0 relaunched
   through the gate. If the foreground is still empty, the watcher launches
@@ -259,5 +269,5 @@ because the daemon already stages its runtime copy in `/tmp/homechooser-runtime`
 cmake -S service/test -B build/service-host && cmake --build build/service-host
 ctest --test-dir build/service-host -R '^test-gate$'        # decision table and self-release through real luna-send children (fake-luna-send.py)
 ctest --test-dir build/service-host -R '^test-gate-mount$'  # mount/unmount, idempotence, rollback, foreign/stacked mounts, jail copies, release marker
-ctest --test-dir build/service-host -R '^test-watcher'      # G11-G19: when the watcher mounts and unmounts; the stock Home close and its retries
+ctest --test-dir build/service-host -R '^test-watcher'      # G11-G24: when the watcher mounts and unmounts; the stock Home close, its retries and the wait for its exit
 ```
