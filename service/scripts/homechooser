@@ -27,7 +27,12 @@ stage_boot() {
             mv "$BOOT_DIR/$f.new.$$" "$BOOT_DIR/$f" || return 1
     done
     cp "$BINARY" "$BOOT_DIR/homechooser-daemon.new.$$" && chmod 755 "$BOOT_DIR/homechooser-daemon.new.$$" &&
-        mv "$BOOT_DIR/homechooser-daemon.new.$$" "$BOOT_DIR/homechooser-daemon"
+        mv "$BOOT_DIR/homechooser-daemon.new.$$" "$BOOT_DIR/homechooser-daemon" || return 1
+    if [ -f "$SERVICE_SCRIPTS/../libhomechooser-sam-hook.so" ]; then
+        cp "$SERVICE_SCRIPTS/../libhomechooser-sam-hook.so" "$BOOT_DIR/libhomechooser-sam-hook.so.new.$$" &&
+            chmod 755 "$BOOT_DIR/libhomechooser-sam-hook.so.new.$$" &&
+            mv "$BOOT_DIR/libhomechooser-sam-hook.so.new.$$" "$BOOT_DIR/libhomechooser-sam-hook.so" || return 1
+    fi
 }
 # webOS 4.0 and 4.5 run upstart, with no systemd: the watcher is then a detached shell loop in its own process
 # group (the unit's Restart=on-failure as a loop), found again through a pid file on tmpfs.

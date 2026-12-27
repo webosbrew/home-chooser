@@ -7,7 +7,7 @@ const path = require('path');
 
 const root = path.resolve(__dirname, '..', '..');
 const out = path.resolve(process.argv[2] || path.join(root, 'build', 'service-pkg'));
-const binaries = ['homechooser-service', 'homechooser-daemon', 'homechooser-home-gate'];
+const binaries = ['homechooser-service', 'homechooser-daemon', 'homechooser-home-gate', 'libhomechooser-sam-hook.so'];
 
 for (const name of binaries) {
 	const bin = path.join(root, 'build', 'service', name);

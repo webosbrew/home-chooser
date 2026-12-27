@@ -252,7 +252,7 @@ void hc_watch_event(HCWatch *w, char tag, const char *text)
                     g_clear_pointer(&w->missing, g_free);
                     if (!key_refresh(w, FALSE)) { g_free(w->baked); w->baked = g_strdup(id); }
                 }
-                preload_follow(w, id, 0); close_foreground(w); sync_baked(w, id); gate_sync(w);
+                preload_follow(w, id, 0); close_foreground(w); sync_baked(w, id); gate_sync(w); direct_sync(w);
                 memory_follow(w, id, TRUE);
                 char *found = record_home(r);
                 if (!eq(found, id)) reconcile(w, id);
@@ -270,7 +270,7 @@ void hc_watch_free(HCWatch *w)
     /* Match clean finish: a failed watcher leaves preload state for its restart. */
     if (w->status == 0 && !w->early_exit) preload_sync(w, 1, 'e');
     /* Any clean end leaves stock Home in place; a failed watcher keeps it for its restart. */
-    if (w->status == 0) gate_apply(w, NULL);
+    if (w->status == 0) { gate_apply(w, NULL); direct_apply(w, NULL); }
     /* A clean end with no launcher chosen any more (LG Home again, nothing to watch) takes the keep list away; one with a choice
      * left (a signal, a shutdown) keeps it, the next boot compares and restarts nothing. */
     if (w->status == 0) {
