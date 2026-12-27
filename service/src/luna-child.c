@@ -291,3 +291,10 @@ char *hc_luna_call(const char *uri, const char *payload, int timeout_s, void *co
     }
     g_main_loop_unref(call.loop); return call.text;
 }
+void hc_luna_send(const char *program, const char *uri, const char *payload)
+{
+    const char *argv[8];
+    if (!hc_luna_argv(uri, payload, 1, argv)) return;
+    if (program) argv[0] = program;
+    if (!run_detached(argv, 10)) LOGE("LUNA_SEND", "%s: not sent", uri);
+}

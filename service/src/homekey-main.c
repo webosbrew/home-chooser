@@ -25,6 +25,12 @@ static void homekey_log(const char *line, void *context)
     LOGI("HOMEKEY_CONFIGD", "%s", line);
 }
 
+static void homekey_send(const char *uri, const char *payload, void *context)
+{
+    (void)context;
+    hc_luna_send(NULL, uri, payload);
+}
+
 /* The 6-9 home gate follows a live filter change at once; a watcher may not see a disable. */
 static void gate_follow(const char *action, gboolean stock, int rc, gboolean active)
 {
@@ -55,7 +61,7 @@ int hc_homekey_main(int argc, char **argv)
     if (strcmp(action, "boot") && strcmp(action, "status") && strcmp(action, "prepare") &&
         strcmp(action, "apply") && strcmp(action, "refresh") && strcmp(action, "stop") && strcmp(action, "clear")) return 2;
     HCKeyOps ops = {HC_STATE_DIR, "/usr/lib/qt5/qml/KeyFilters/systemUi.js", HC_STARFISH_RELEASE,
-        homekey_call, NULL, 30, 1000, homekey_log};
+        homekey_call, NULL, 30, 1000, homekey_log, homekey_send};
     GString *out = g_string_new(NULL);
     gboolean stock = argc > 3 && !strcmp(argv[3], "stock");
     /* "apply clear-override": the owner agreed to clear another app's persistent keyFilters override. */

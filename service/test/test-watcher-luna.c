@@ -45,6 +45,9 @@ static void save_state(gboolean removed) {
     jvalue_ref state=jobject_create();put_bool(state,"removed",removed);
     jobject_set(state,key_buf("record"),record?jvalue_duplicate(record):jobject_create());
     jobject_set(state,key_buf("filters"),filters?jvalue_duplicate(filters):jarray_create(NULL));
+    if(runtime_case==5) { /* the notification service never answers the boot toast */
+        jvalue_ref hang=jarray_create(NULL);jarray_append(hang,jstring_create("createToast"));jobject_set(state,key_buf("hang"),hang);
+    }
     char *p=g_build_filename(fixture_root,"state.json",NULL);write_file(p,jvalue_stringify(state));g_free(p);j_release(&state);
 }
 static void load_state(void) {
@@ -83,6 +86,11 @@ static void check_calls(int subscriptions) {
         jvalue_ref args=member(entry,"args");
         raw_buffer flag=jstring_get_fast(jarray_get(args,0));CHECK("W06 fixed caller argv",flag.m_len==2&&!memcmp(flag.m_str,"-a",2));
         char *id=NULL;raw_buffer b=jstring_get_fast(jarray_get(args,1));id=g_strndup(b.m_str,b.m_len);CHECK("W06 application identity",eq(id,HC_LUNA_IDENTITY));g_free(id);
+        {   /* a toast nobody waits for runs detached: its own session, not our child */
+            char *uri=get_string(entry,"uri");int g=0;jnumber_get_i32(member(entry,"group"),&g);
+            gboolean detached=g_str_has_suffix(uri,"createToast")&&g!=getpgrp();g_free(uri);
+            if(detached) { j_release(&entry);continue; }
+        }
         int group=0,parent=0;jnumber_get_i32(member(entry,"group"),&group);jnumber_get_i32(member(entry,"parent"),&parent);
         CHECK("W19 same process group",group==getpgrp());CHECK("W19 direct child",parent==getpid());
         bool stream=FALSE;jboolean_get(member(entry,"stream"),&stream);
@@ -98,6 +106,16 @@ static void check_calls(int subscriptions) {
         j_release(&entry);
     }
     CHECK("W06 subscription count",streams==subscriptions);g_strfreev(lines);g_free(text);g_free(p);
+}
+/* Milliseconds stamp of the first call of `method`, 0 when none; *group is that child's process group. */
+static int64_t call_time(const char *method,int *group) {
+    char *p=g_build_filename(fixture_root,"calls.jsonl",NULL),*text=watch_read(p);char **lines=g_strsplit(text?text:"","\n",-1);int64_t at=0;
+    for(int i=0;lines[i]&&!at;i++) {
+        jvalue_ref entry=parse_object(lines[i]);char *uri=get_string(entry,"uri");
+        if(uri&&g_str_has_suffix(uri,method)) { jnumber_get_i64(member(entry,"ms"),&at);if(group)jnumber_get_i32(member(entry,"group"),group); }
+        g_free(uri);j_release(&entry);
+    }
+    g_strfreev(lines);g_free(p);g_free(text);return at;
 }
 static gboolean signal_stop(gpointer unused) { (void)unused;kill(getpid(),SIGTERM);return G_SOURCE_REMOVE; }
 static gboolean runtime_drive(gpointer context) {
@@ -246,6 +264,13 @@ static void test_runtime(int mode) {
         } else CHECK("W13 restored stock record",jis_null(member(record,"home")));
     }
     CHECK("W19 all children reaped",no_children());
+    if(mode==5) {
+        int group=getpgrp();for(int i=0;i<5000&&!call_time("createToast",NULL);i++)g_usleep(1000);
+        int64_t toast_at=call_time("createToast",&group),write_at=call_time("setConfigs",NULL);
+        CHECK("W22 boot toast sent detached",toast_at && group!=getpgrp());
+        /* the fake never answers; a waited-for toast held the write back for its 2 s bound */
+        CHECK("W22 an unanswered toast does not delay the filter write",write_at && write_at-toast_at<1500);
+    }
     check_calls(expected_subs);
     CHECK("W14 exit preload",count_calls("setPreloadPolicy")>=1);
     j_release(&record);j_release(&filters);fixture_close();

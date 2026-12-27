@@ -115,3 +115,23 @@ int run_argv(const char *const *argv, int timeout_s, GString *out, GString *err,
 	close(pe[0]);
 	return result;
 }
+
+gboolean run_detached(const char *const *argv, unsigned alarm_s)
+{
+	pid_t pid = fork();
+	if (pid == 0) {
+		if (setsid() < 0 || (pid = fork()) < 0) _exit(127);
+		if (pid > 0) _exit(0);
+		static char *const envp[] = {"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "HOME=/root", NULL};
+		int nul = open("/dev/null", O_RDWR);
+		dup2(nul, 0); dup2(nul, 1); dup2(nul, 2);
+		for (int fd = 3; fd < 1024; fd++) close(fd);
+		alarm(alarm_s);
+		execve(argv[0], (char *const *)argv, envp);
+		_exit(127);
+	}
+	if (pid < 0) return FALSE;
+	int status = 0;
+	while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+	return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}

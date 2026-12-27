@@ -127,12 +127,25 @@ void hc_key_mark_override(const char *state_dir, int state) {
         g_file_set_contents(p, state == 2 ? "toasted" : state == 3 ? "notify" : "", -1, NULL);
     g_free(p);
 }
-static gboolean toast(const HCKeyOps *o, const char *message) {
+#define TOAST "luna://com.webos.notification/createToast"
+static jvalue_ref toast_payload(const char *message) {
     jvalue_ref p = jobject_create();
     jobject_set(p, kb("sourceId"), jstring_create("org.webosbrew.homechooser"));
     jobject_set(p, kb("noaction"), jboolean_create(true));
     jobject_set(p, kb("message"), jstring_create(message));
-    jvalue_ref r = call(o, "luna://com.webos.notification/createToast", jvalue_stringify(p), 2);
+    return p;
+}
+/* A notice whose outcome nobody needs: never waited for, so it cannot delay what follows (the
+ * notification service is often not up this early in a boot). */
+static void toast_unanswered(const HCKeyOps *o, const char *message) {
+    jvalue_ref p = toast_payload(message);
+    if (o->send) o->send(TOAST, jvalue_stringify(p), o->context);
+    else { jvalue_ref r = call(o, TOAST, jvalue_stringify(p), 2); j_release(&r); }
+    j_release(&p);
+}
+static gboolean toast(const HCKeyOps *o, const char *message) {
+    jvalue_ref p = toast_payload(message);
+    jvalue_ref r = call(o, TOAST, jvalue_stringify(p), 2);
     gboolean ok = success(r);
     j_release(&r); j_release(&p); return ok;
 }
@@ -381,7 +394,7 @@ int hc_key_run_ex(const HCKeyOps *o, const char *action, gboolean force_stock, g
         g_free(bytes); g_free(expected); g_free(actual);
         if (!equal) { reason = g_strdup("generated file checksum mismatch"); goto done; }
         /* Only a boot that really redirects Home announces it; stock and error boots stay silent. */
-        if (boot) toast(o, "Your new home will start shortly");
+        if (boot) toast_unanswered(o, "Your new home will start shortly");
         /* An unchanged choice and stock bytes need no loader churn. */
         gboolean unchanged = has_ours(o, current);
         if (mode == HC_KEY_INSERT) {
