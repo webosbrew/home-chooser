@@ -22,7 +22,7 @@ HCWatchConfig hc_watch_config(void)
         .install_dirs = "/media/developer/apps/usr/palm/applications /usr/palm/applications /media/cryptofs/apps/usr/palm/applications",
         .confirm_ms = 15000, .interval_s = 10, .backoff_s = 300, .recheck_s = 300,
         .preload_retry_ms = 10000, .preload_settle_ms = 45000, .preload_tries = 12, .gate_settle_ms = 20000,
-        .gate_stopped_ms = 3000,
+        .gate_stopped_ms = 3000, .gate_shown_ms = 8000,
         .input_settle_ms = 20000,
         .notify_retry_ms = 3000, .notify_tries = 8, .mem_backoff_s = 60, .mem_retry_ms = 10000, .mem_tries = 5, .log_max = 65536,
         .preload = TRUE, .notify = TRUE, .keep_launcher = TRUE
@@ -282,6 +282,8 @@ void hc_watch_free(HCWatch *w)
     if (w->preload_source) g_source_remove(w->preload_source);
     if (w->gate_source) g_source_remove(w->gate_source);
     if (w->gate_settle_source) g_source_remove(w->gate_settle_source);
+    gate_forget(w);
+    g_free(w->gate_settle_launcher);
     if (w->input_source) g_source_remove(w->input_source);
     g_free(w->choice_file); g_free(w->missing); g_free(w->baked);
     previous_free(w); memory_free(w);

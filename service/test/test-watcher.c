@@ -27,6 +27,9 @@ typedef struct {
     const char *home_pid; /* NULL: stock Home not running */
     const char *last_input; /* getLastInput: NULL no answer, "!refuse" returnValue false, "!none" no id */
     int launch_fail, last_input_calls; /* launch_fail 1: refused, 2: no reply */
+    int launcher_launches; /* 6-9: launches of the chosen launcher, before the stock Home close */
+    gboolean launcher_running, launch_fronts, no_splash; /* in `running`; a launch puts it in front; appinfo noSplash */
+    GString *order; /* 6-9: "launch:<id> " and "close:<id> " as they happen */
     GString *launched; /* ids of every launch, each followed by a space */
     GString *closed; /* ids of every closeByAppId, each followed by a space */
     GHashTable *windows; /* id -> defaultWindowType, else `window` */
@@ -81,6 +84,7 @@ static char *fake_call(const char *uri, const char *payload, int timeout, void *
                 const char *window = g_hash_table_lookup(f->windows, id);
                 if (!window) window = f->window;
                 if (window) put_str(info, "defaultWindowType", window);
+                if (f->no_splash) put_bool(info, "noSplash", true);
                 jobject_set(r, key_buf("appInfo"), info);
             }
         }
@@ -163,12 +167,17 @@ static char *fake_call(const char *uri, const char *payload, int timeout, void *
             r = response(TRUE); jvalue_ref list = jarray_create(NULL);
             if (f->home_pid) { jvalue_ref e = jobject_create(); put_str(e, "id", STOCK); put_str(e, "processid", f->home_pid); jarray_append(list, e); }
             if (f->hc_running) { jvalue_ref e = jobject_create(); put_str(e, "id", HC_APP_ID); put_str(e, "processid", "300"); jarray_append(list, e); }
+            if (f->launcher_running) { jvalue_ref e = jobject_create(); put_str(e, "id", "my.home"); put_str(e, "processid", "400"); jarray_append(list, e); }
             jobject_set(r, key_buf("running"), list);
         }
     } else if (eq(method, "launch")) {
-        char *id = get_string(p, "id"); CHECK("G20 launch only stock Home", f->major >= 10 || eq(id, STOCK));
-        g_string_append_printf(f->launched, "%s ", id); g_free(id);
-        f->launches++; r = f->launch_fail == 2 ? NULL : response(!f->launch_fail);
+        char *id = get_string(p, "id"), *chosen = watch_choice(f->w);
+        CHECK("G20 launch only stock Home or the chosen launcher", f->major >= 10 || eq(id, STOCK) || eq(id, chosen));
+        if (f->major < 10) g_string_append_printf(f->order, "launch:%s ", id);
+        if (f->major < 10 && !eq(id, STOCK)) { f->launcher_launches++; if (f->launch_fronts) f->foreground = "my.home"; }
+        else { g_string_append_printf(f->launched, "%s ", id); f->launches++; }
+        g_free(id); g_free(chosen);
+        r = f->launch_fail == 2 ? NULL : response(!f->launch_fail);
     } else if (eq(method, "getLastInput")) {
         f->last_input_calls++;
         if (eq(f->last_input, "!refuse")) r = response(FALSE);
@@ -178,7 +187,7 @@ static char *fake_call(const char *uri, const char *payload, int timeout, void *
         char *id = get_string(p, "id"); CHECK("W16 close only stock", f->any_close || eq(id, STOCK));
         char *chosen = watch_choice(f->w); CHECK("P never closes the stored choice", !eq(id, chosen)); g_free(chosen);
         CHECK("P never closes Home Chooser", !eq(id, HC_APP_ID));
-        g_string_append_printf(f->closed, "%s ", id); g_free(id);
+        g_string_append_printf(f->closed, "%s ", id); g_string_append_printf(f->order, "close:%s ", id); g_free(id);
         bool force = false; jboolean_get(member(p, "forceMode"), &force); CHECK("W16 force close", force);
     } else CHECK("known Luna method", FALSE);
     char *out = r ? g_strdup(jvalue_stringify(r)) : NULL;
@@ -233,7 +242,7 @@ static Fixture *setup(int major, const char *id) {
     Fixture *f = g_new0(Fixture, 1); f->paths = g_ptr_array_new_with_free_func(g_free);
     f->calls = g_ptr_array_new_with_free_func(g_free); f->apps = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     f->write_times = g_array_new(FALSE, FALSE, sizeof(gint64)); f->waits = g_array_new(FALSE, FALSE, sizeof(unsigned));
-    f->major = major; f->clock = 1000; f->live = TRUE; f->launched = g_string_new(NULL); f->closed = g_string_new(NULL);
+    f->major = major; f->clock = 1000; f->live = TRUE; f->launched = g_string_new(NULL); f->order = g_string_new(NULL); f->closed = g_string_new(NULL);
     f->windows = g_hash_table_new(g_str_hash, g_str_equal); f->execs = g_string_new(NULL);
     f->title = "Pretty Home";
     f->profiles = "{\"returnValue\":true,\"profiles\":{\"defaultApps\":{\"_source\":\"factory\",\"categories\":{\"home\":\"com.webos.app.home\",\"kids\":\"k.app\"},\"other\":{\"a\":[1,2]},\"_hidden\":true},"
@@ -268,7 +277,7 @@ static void teardown(Fixture *f) {
     hc_watch_free(f->w); watch_remove_tree(g_ptr_array_index(f->paths, 0));
     g_ptr_array_free(f->paths, TRUE); g_ptr_array_free(f->calls, TRUE); g_hash_table_destroy(f->apps);
     j_release(&f->record); if (f->keylist) j_release(&f->keylist); if (f->memvol) j_release(&f->memvol); if (f->memlayer) j_release(&f->memlayer); g_array_free(f->write_times, TRUE); g_array_free(f->waits, TRUE);
-    g_string_free(f->execs, TRUE); g_string_free(f->launched, TRUE); g_string_free(f->closed, TRUE); g_hash_table_destroy(f->windows); g_free(f);
+    g_string_free(f->execs, TRUE); g_string_free(f->order, TRUE); g_string_free(f->launched, TRUE); g_string_free(f->closed, TRUE); g_hash_table_destroy(f->windows); g_free(f);
 }
 static void pump(void) {
     for (int i = 0; i < 50 && g_main_context_pending(NULL); i++) g_main_context_iteration(NULL, FALSE);
@@ -1580,9 +1589,71 @@ static void test_end_log(void) {
     file(f->c.log,s->str); g_string_free(s,TRUE); f->w->c.log_max=2000; watch_log(f->w,"trim now");
     char *log=watch_read(f->c.log); CHECK("W20 last 200 lines",strstr(log,"old line 399") && !strstr(log,"old line 0 ")); g_free(log); teardown(f);
 }
+/* G30-G34: 6-9, full-screen launcher: launched before the stock Home close. */
+#define LAUNCHED_CLOSED "launch:my.home close:com.webos.app.home "
+static Fixture *first_setup(int major, const char *front) {
+    Fixture *f = setup(major, "my.home"); proc_setup(f); f->home_pid = "100"; f->foreground = front;
+    f->w->c.gate_settle_ms = 100000; return f;
+}
+static void test_gate_first(void) {
+    Fixture *f;
+    for (int major = 6; major <= 9; major++) for (int home = 0; home <= 1; home++) {
+        f = first_setup(major, home ? STOCK : ""); start(f);
+        CHECK("G30 launcher launched, then stock Home closed", eq(f->order->str, LAUNCHED_CLOSED) && !f->w->gate_pending && !f->w->gate_shown_source);
+        CHECK("G30 nothing kept once closed", !f->w->gate_launched && eq(f->w->gate_settle_launcher, "my.home"));
+        event(f, 'A', "{}"); CHECK("G30 once", f->launcher_launches == 1 && f->closes == 1); teardown(f);
+    }
+    f = first_setup(7, LIVETV); start(f);
+    CHECK("G30 another app in front: closed, nothing launched", eq(f->order->str, "close:com.webos.app.home ")); teardown(f);
+    f = first_setup(7, NULL); start(f);
+    CHECK("G30 foreground unknown: closed, nothing launched", eq(f->order->str, "close:com.webos.app.home ")); teardown(f);
+    f = first_setup(7, ""); f->home_pid = NULL; start(f);
+    CHECK("G30 Home not running: nothing launched", !f->order->len); teardown(f);
+    f = first_setup(7, ""); f->home_pid = "200"; start(f);
+    CHECK("G30 the gate's own process: nothing launched or closed", !f->order->len); teardown(f);
+    f = first_setup(7, ""); f->close_dead = 1; start(f);
+    CHECK("G30 a retried close does not launch again", f->launcher_launches == 1 && f->closes == 2 && !f->w->gate_pending); teardown(f);
+    /* G31: noSplash waits for the launcher to be in front. */
+    f = first_setup(7, ""); f->no_splash = TRUE; f->w->c.gate_shown_ms = 100000; start(f);
+    CHECK("G31 noSplash: launched, not closed yet", eq(f->order->str, "launch:my.home ") && f->w->gate_pending && f->w->gate_shown_source && !f->w->gate_source);
+    front(f, STOCK); front(f, "netflix"); event(f, 'A', "{}");
+    CHECK("G31 other apps and syncs do not end the wait", !f->closes && f->w->gate_shown_source && f->launcher_launches == 1);
+    f->foreground = "my.home"; front(f, "my.home");
+    CHECK("G31 in front: closed", eq(f->order->str, LAUNCHED_CLOSED) && !f->w->gate_pending && !f->w->gate_shown_source); teardown(f);
+    f = first_setup(7, ""); f->no_splash = TRUE; f->launch_fronts = TRUE; start(f);
+    CHECK("G31 in front at once: no wait", eq(f->order->str, LAUNCHED_CLOSED) && !f->w->gate_shown_source); teardown(f);
+    f = first_setup(7, ""); f->no_splash = TRUE; f->w->c.gate_shown_ms = 60; start(f);
+    CHECK("G32 waiting", !f->closes && f->w->gate_shown_source);
+    spin(200);
+    CHECK("G32 never in front: closed after the timeout", eq(f->order->str, LAUNCHED_CLOSED) && !f->w->gate_shown_source && logged(f, "not reported in front after 60 ms")); teardown(f);
+    f = first_setup(7, ""); f->no_splash = TRUE; f->w->c.gate_shown_ms = 60; start(f);
+    installed(f, "my.home", -1); event(f, 'A', "{}"); spin(200);
+    CHECK("G32 unmount cancels the wait", !f->closes && !f->w->gate_shown_source && !f->w->gate_launched); teardown(f);
+    f = first_setup(7, ""); f->no_splash = TRUE; f->launch_fail = 2; f->w->c.gate_shown_ms = 100000; start(f);
+    CHECK("G32 noSplash, no launch reply: still waits", !f->closes && f->w->gate_shown_source); teardown(f);
+    /* G33: a refused launch keeps the earlier path. */
+    for (int splash = 0; splash <= 1; splash++) {
+        f = first_setup(7, ""); f->launch_fail = 1; f->no_splash = splash; f->w->c.gate_settle_ms = 0; start(f);
+        CHECK("G33 refused: closed at once, then the settle check launches the home id",
+            eq(f->order->str, LAUNCHED_CLOSED "launch:com.webos.app.home ") && !f->w->gate_shown_source);
+        teardown(f);
+    }
+    /* G34: the settle check while the launched launcher is still loading. */
+    f = first_setup(7, ""); f->launcher_running = TRUE; f->w->c.gate_settle_ms = 150; f->w->c.gate_stopped_ms = 0; hc_watch_start(f->w);
+    event(f, 'L', STOCK_EVENT("stop"));
+    CHECK("G34 launcher running, nothing in front: not yet", !f->launches && f->w->gate_settle_source);
+    spin(350); CHECK("G34 still nothing at the deadline: launched", f->launches == 1 && !f->w->gate_settle_source); teardown(f);
+    f = first_setup(7, ""); f->launcher_running = TRUE; f->w->c.gate_settle_ms = 150; f->w->c.gate_stopped_ms = 0; hc_watch_start(f->w);
+    event(f, 'L', STOCK_EVENT("stop")); f->foreground = "my.home"; spin(350);
+    CHECK("G34 it came to the front: nothing more", !f->launches && !f->w->gate_settle_source); teardown(f);
+    /* Overlay launcher: as before. */
+    f = first_setup(7, LIVETV); g_hash_table_insert(f->windows, "my.home", "overlay"); f->no_splash = TRUE; start(f);
+    CHECK("G30 overlay: closed with no launch, no wait", eq(f->order->str, "close:com.webos.app.home ") && !f->w->gate_shown_source); teardown(f);
+    CHECK("G32 the shipped wait is bounded", hc_watch_config().gate_shown_ms > 0 && hc_watch_config().gate_shown_ms <= 10000);
+}
 int main(int argc,char **argv) {
     if(argc!=2 && argc!=3)return 2;
     base=argv[1]; known_stock=argc>2?argv[2]:NULL; setbuf(stdout,NULL);
-    test_choices(); test_record(); test_backoff(); test_profiles(); test_idle_app();test_remove_return(); test_stock_variant(); test_baked(); test_unknown_shape(); test_uninstall(); test_leftover(); test_restore_races(); test_notifications(); test_preload_close(); test_gate(); test_gate_close(); test_gate_relaunch(); test_gate_ran(); test_gate_exit(); test_last_input(); test_previous(); test_gate_overlay(); test_key_follow(); test_webos40(); test_keep_file(); test_preload_after_restart(); test_keep_file_edges(); test_keep_configd(); test_keep_review(); test_end_log();
+    test_choices(); test_record(); test_backoff(); test_profiles(); test_idle_app();test_remove_return(); test_stock_variant(); test_baked(); test_unknown_shape(); test_uninstall(); test_leftover(); test_restore_races(); test_notifications(); test_preload_close(); test_gate(); test_gate_close(); test_gate_relaunch(); test_gate_ran(); test_gate_exit(); test_last_input(); test_previous(); test_gate_overlay(); test_gate_first(); test_key_follow(); test_webos40(); test_keep_file(); test_preload_after_restart(); test_keep_file_edges(); test_keep_configd(); test_keep_review(); test_end_log();
     printf("%u passed, %u failed (native watcher)\n",checks-failures,failures); return failures?1:0;
 }

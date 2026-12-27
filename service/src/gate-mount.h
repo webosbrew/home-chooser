@@ -21,6 +21,10 @@ typedef struct {
     const char *proc;        /* /proc, for the processid -> exe check in hc_gate_close_stock */
     gboolean skip_close;     /* the caller (the watcher) closes stock Home itself, with retries */
     gboolean *closed;        /* optional: set TRUE when closeByAppId closed a running stock Home */
+    /* optional: asked once a real stock Home is about to be closed. FALSE: not yet, it is left running and
+     * the close stays unconfirmed. */
+    gboolean (*before_close)(void *context, GString *log);
+    void *before_context;
 } HCGateOps;
 
 typedef enum {

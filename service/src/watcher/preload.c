@@ -35,6 +35,9 @@ static gboolean boot_attempt(gpointer context)
     HCWatch *w = context;
     w->preload_source = 0;
     if (w->preload_state != 2 || w->status >= 0) return G_SOURCE_REMOVE;
+    /* Inside another call's main-context pump this would hold that caller until the preload manager answers
+     * (5 s unanswered at a 6.5.2 boot, ahead of the gate's launch and close): come back when it is done. */
+    if (w->depth && w->gate_active) { w->preload_source = g_timeout_add(100, boot_attempt, w); return G_SOURCE_REMOVE; }
     w->depth++;
     unsigned generation = w->preload_generation;
     gboolean ok = preload_set(w, FALSE);
