@@ -11,7 +11,8 @@ itself if the launcher or Home Chooser is removed.
 
 * An LG TV running webOS 4 to 12. webOS 3 and older are not supported.
 * The TV must be **rooted**, with [Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel)
-  installed and running with root access.
+  0.7.0 or later installed and running with root access. Earlier releases have no `elevateService`
+  method, so Home Chooser cannot get root.
 * At least one launcher app. Home Chooser lists every installed app that declares itself a Home
   app; it does not include a launcher of its own.
 
@@ -60,6 +61,9 @@ uninstall the launcher you chose, the Home button opens LG Home again.
 
 ## Known limitations
 
+* If Home Chooser says it couldn't set up its service and reports `root: false`, update Homebrew
+  Channel first. On Homebrew Channel 0.6.x and earlier, calling `elevateService` fails with
+  `Unknown method "elevateService" for category "/"`.
 * On webOS 11 and later, Home Chooser needs Homebrew Channel 0.8.0 or later. Earlier releases don't give apps root access there.
 * The panel closes by itself after up to two minutes without a key press, as other panels on the TV
   do. Open Home Chooser again to continue; if setup was still running, it continues then.
