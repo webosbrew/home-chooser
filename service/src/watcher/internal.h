@@ -38,6 +38,8 @@ struct HCWatch {
     gboolean gate_active, gate_released, gate_pending; /* pending: stock Home close unconfirmed */
     unsigned gate_source, gate_attempts, gate_settle_source;
     gint64 gate_closed_us; /* wall clock of the close that armed the settle check */
+    gint64 gate_settle_end; /* monotonic time the settle check is due at the latest */
+    gboolean gate_exited; /* SAM reported the closed stock Home stopped: the check was brought forward */
     unsigned input_source, input_attempts; /* 10+: the last-input launch after boot (input.c) */
     /* previous.c: launchers to close once the change of Home is safe; the hold while Home Chooser is on screen */
     GPtrArray *prev_ids;
@@ -108,6 +110,8 @@ void preload_reapply(HCWatch *w);
 void close_foreground(HCWatch *w);
 int gate_apply(HCWatch *w, const char *choice);
 /* After the previous-launcher hold: the stock Home close it kept waiting, if still wanted. */
+void gate_life(HCWatch *w, jvalue_ref event);
+void gate_subscribed(HCWatch *w);
 void gate_resume(HCWatch *w);
 void gate_sync(HCWatch *w);
 /* 6-9, overlay launcher: the foreground (`front`, NULL asks SAM) may now allow the deferred stock Home close. */

@@ -67,8 +67,12 @@ static void gate_close(HCWatch *w)
     g_string_free(log, TRUE);
     /* A Home that was really running and is now closed: SAM may have nothing to put in front (6.5.2
      * boot). Look once after SAM's idle relaunch had its chance. */
-    if (closed && !w->gate_settle_source) w->gate_closed_us = g_get_real_time();
-    if (closed && !w->gate_settle_source) w->gate_settle_source = g_timeout_add(w->c.gate_settle_ms, gate_settled, w);
+    if (closed && !w->gate_settle_source) {
+        w->gate_closed_us = g_get_real_time();
+        w->gate_settle_end = g_get_monotonic_time() + (gint64)w->c.gate_settle_ms * 1000;
+        w->gate_exited = FALSE;
+        w->gate_settle_source = g_timeout_add(w->c.gate_settle_ms, gate_settled, w);
+    }
     if (w->gate_pending && !w->gate_source && w->gate_attempts < w->c.preload_tries)
         w->gate_source = g_timeout_add(w->c.preload_retry_ms, gate_retry, w);
 }
@@ -115,6 +119,42 @@ static gboolean gate_settled(gpointer context)
     w->depth--;
     if (w->ops.wake) w->ops.wake(w->ops.context);
     return G_SOURCE_REMOVE;
+}
+
+/* The closed stock Home has exited, so there is no reason to wait out gate_settle_ms. SAM's idle
+ * relaunch through the gate, where it happens, follows within about a second: give it gate_stopped_ms,
+ * never past the time the check was already due. Only the first report after a close counts. */
+static void gate_exited(HCWatch *w)
+{
+    if (!w->gate_settle_source || w->gate_exited) return;
+    w->gate_exited = TRUE;
+    gint64 left = (w->gate_settle_end - g_get_monotonic_time()) / 1000;
+    g_source_remove(w->gate_settle_source);
+    w->gate_settle_source = g_timeout_add((unsigned)CLAMP(left, 0, (gint64)w->c.gate_stopped_ms), gate_settled, w);
+}
+
+void gate_life(HCWatch *w, jvalue_ref r)
+{
+    char *id = get_string(r, "appId"), *event = get_string(r, "event");
+    if (eq(id, STOCK) && eq(event, "stop")) gate_exited(w);
+    g_free(id); g_free(event);
+}
+
+/* The life events are subscribed after the start-up close: a Home that exited in between reported to
+ * nobody. Ask `running` once; no answer leaves the timer as it is. */
+void gate_subscribed(HCWatch *w)
+{
+    if (!w->gate_settle_source || w->gate_exited) return;
+    jvalue_ref r = watch_call(w, SAM "running", "{}", 5);
+    jvalue_ref list = reply_ok(r) ? member(r, "running") : NULL;
+    if (list && jis_array(list)) {
+        gboolean found = FALSE;
+        for (ssize_t i = 0; i < jarray_size(list) && !found; i++) {
+            char *id = get_string(jarray_get(list, i), "id"); found = eq(id, STOCK); g_free(id);
+        }
+        if (!found) gate_exited(w);
+    }
+    j_release(&r);
 }
 
 void gate_resume(HCWatch *w)

@@ -22,6 +22,7 @@ HCWatchConfig hc_watch_config(void)
         .install_dirs = "/media/developer/apps/usr/palm/applications /usr/palm/applications /media/cryptofs/apps/usr/palm/applications",
         .confirm_ms = 15000, .interval_s = 10, .backoff_s = 300, .recheck_s = 300,
         .preload_retry_ms = 10000, .preload_settle_ms = 45000, .preload_tries = 12, .gate_settle_ms = 20000,
+        .gate_stopped_ms = 3000,
         .input_settle_ms = 20000,
         .notify_retry_ms = 3000, .notify_tries = 8, .mem_backoff_s = 60, .mem_retry_ms = 10000, .mem_tries = 5, .log_max = 65536,
         .preload = TRUE, .notify = TRUE, .keep_launcher = TRUE
@@ -238,11 +239,11 @@ void hc_watch_event(HCWatch *w, char tag, const char *text)
         if (w->status < 0) previous_check(w, NULL, tag);
         if (w->status < 0 && tag == 'T') gate_front(w, NULL);
     }
-    else if (tag == 'B') { close_foreground(w); previous_check(w, NULL, tag); }
+    else if (tag == 'B') { close_foreground(w); previous_check(w, NULL, tag); gate_subscribed(w); }
     else {
         jvalue_ref r = parse_object(text);
         if (tag == 'F') handle_foreground(w, r);
-        else if (tag == 'L') handle_life(w, r);
+        else if (tag == 'L') { gate_life(w, r); handle_life(w, r); }
         else if (tag == 'S' && (jis_object(member(r, "settings")) || (text && strstr(text, "no matched result")))) {
             char *id = watch_choice(w);
             previous_load(w);

@@ -798,6 +798,47 @@ static void test_gate_ran(void) {
     f = setup(7, "my.home"); proc_setup(f); f->home_pid = "100"; f->foreground = ""; start(f);
     CHECK("G21 gate did not run: launch", f->closes == 1 && f->launches == 1); teardown(f);
 }
+static void spin(unsigned ms) {
+    gint64 end = g_get_monotonic_time() + (gint64)ms * 1000;
+    do { while (g_main_context_iteration(NULL, FALSE)) {} g_usleep(1000); } while (g_get_monotonic_time() < end);
+}
+/* A closed stock Home, empty foreground, settle check pending. */
+static Fixture *settle_setup(unsigned settle_ms, unsigned stopped_ms) {
+    Fixture *f = setup(6, "my.home"); proc_setup(f); f->home_pid = "100"; f->foreground = "";
+    f->w->c.gate_settle_ms = settle_ms; f->w->c.gate_stopped_ms = stopped_ms; hc_watch_start(f->w); return f;
+}
+#define STOCK_EVENT(what) "{\"returnValue\":true,\"event\":\"" what "\",\"appId\":\"com.webos.app.home\"}"
+/* G22: SAM reporting the stock Home stopped ends the settle wait early; without it the timeout still fires. */
+static void test_gate_exit(void) {
+    Fixture *f = settle_setup(100000, 0);
+    event(f, 'L', STOCK_EVENT("close")); event(f, 'L', "{\"event\":\"stop\",\"appId\":\"other.home\"}");
+    CHECK("G22 other events and apps do not end the wait", f->w->gate_settle_source && !f->w->gate_exited && !f->launches);
+    event(f, 'L', STOCK_EVENT("stop"));
+    CHECK("G22 stock Home stopped: launched without waiting out the settle", f->launches == 1 && eq(f->launched->str, STOCK " ") && !f->w->gate_settle_source);
+    event(f, 'L', STOCK_EVENT("stop"));
+    CHECK("G22 once per close", f->launches == 1); teardown(f);
+    f = settle_setup(100000, 40); event(f, 'L', STOCK_EVENT("stop"));
+    CHECK("G22 a short wait for SAM's own relaunch after the stop", f->w->gate_settle_source && !f->launches);
+    gate_ran(f, 3600); spin(150);
+    CHECK("G22 the gate ran after the stop: nothing launched", !f->w->gate_settle_source && !f->launches); teardown(f);
+    f = settle_setup(100000, 40); event(f, 'L', STOCK_EVENT("stop")); f->foreground = "my.home"; spin(150);
+    CHECK("G22 something came to the front: nothing launched", !f->w->gate_settle_source && !f->launches); teardown(f);
+    f = settle_setup(80, 100000); event(f, 'L', STOCK_EVENT("stop")); spin(300);
+    CHECK("G22 a stop never pushes the check past the settle deadline", f->launches == 1); teardown(f);
+    f = settle_setup(80, 0); CHECK("G23 no exit event: still waiting", f->w->gate_settle_source && !f->launches);
+    spin(300); CHECK("G23 no exit event: the timeout launches", f->launches == 1 && !f->w->gate_settle_source); teardown(f);
+    f = settle_setup(100000, 0); event(f, 'l', NULL);
+    CHECK("G23 life subscription lost: the timer stays", f->w->gate_settle_source && !f->launches); teardown(f);
+    f = settle_setup(100000, 0); event(f, 'B', NULL);
+    CHECK("G24 subscribed, Home still running: keeps waiting", f->w->gate_settle_source && !f->launches);
+    f->running_dead = 1; event(f, 'B', NULL);
+    CHECK("G24 running unanswered: keeps waiting", f->w->gate_settle_source && !f->launches);
+    f->home_pid = NULL; event(f, 'B', NULL);
+    CHECK("G24 Home exited before the subscription: launched", f->launches == 1); teardown(f);
+    f = settle_setup(100000, 0); installed(f, "my.home", -1); event(f, 'A', "{}"); event(f, 'L', STOCK_EVENT("stop"));
+    CHECK("G22 unmounted gate: a stop launches nothing", !f->launches && !f->w->gate_settle_source); teardown(f);
+    CHECK("G23 the shipped safety net is unchanged", hc_watch_config().gate_settle_ms == 20000 && hc_watch_config().gate_stopped_ms < 20000);
+}
 static gboolean logged(Fixture *f, const char *text) {
     char *log = watch_read(f->c.log); gboolean found = log && strstr(log, text); g_free(log); return found;
 }
@@ -1542,6 +1583,6 @@ static void test_end_log(void) {
 int main(int argc,char **argv) {
     if(argc!=2 && argc!=3)return 2;
     base=argv[1]; known_stock=argc>2?argv[2]:NULL; setbuf(stdout,NULL);
-    test_choices(); test_record(); test_backoff(); test_profiles(); test_idle_app();test_remove_return(); test_stock_variant(); test_baked(); test_unknown_shape(); test_uninstall(); test_leftover(); test_restore_races(); test_notifications(); test_preload_close(); test_gate(); test_gate_close(); test_gate_relaunch(); test_gate_ran(); test_last_input(); test_previous(); test_gate_overlay(); test_key_follow(); test_webos40(); test_keep_file(); test_preload_after_restart(); test_keep_file_edges(); test_keep_configd(); test_keep_review(); test_end_log();
+    test_choices(); test_record(); test_backoff(); test_profiles(); test_idle_app();test_remove_return(); test_stock_variant(); test_baked(); test_unknown_shape(); test_uninstall(); test_leftover(); test_restore_races(); test_notifications(); test_preload_close(); test_gate(); test_gate_close(); test_gate_relaunch(); test_gate_ran(); test_gate_exit(); test_last_input(); test_previous(); test_gate_overlay(); test_key_follow(); test_webos40(); test_keep_file(); test_preload_after_restart(); test_keep_file_edges(); test_keep_configd(); test_keep_review(); test_end_log();
     printf("%u passed, %u failed (native watcher)\n",checks-failures,failures); return failures?1:0;
 }
