@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Home-choice logic. Pure over injected {rootLuna, exec, readFile, writeFile, removeFile, version}; exec takes
-// a command name (see persistence.js), not shell text.
+// Home-choice logic. Pure over injected {rootLuna, exec, readFile, writeFile, removeFile, version, restartService};
+// exec takes a command name (see persistence.js), not shell text.
 // See docs/settings-app.md and docs/research/home-key-and-home-app.md.
 import {errorMessage, errorReply, overrideReasonOf} from '../platform/errors';
 import {
@@ -57,7 +57,10 @@ export const releaseInfo = (version) => {
 		// 10.x and later: the compositor's home id is the system profile's, so write an override too.
 		usesProfile: major >= 10,
 		// 9.x and later have applicationManager/setDefaultApp.
-		hasSetDefaultApp: major >= 9
+		hasSetDefaultApp: major >= 9,
+		// 4.0 and 4.5: the launcher Uninstall alert's grant to Surface Manager is there only while a launcher is
+		// chosen (homechooser-access), so the access files follow each change of the choice.
+		accessFollowsChoice: major >= 1 && major < 5
 	};
 };
 
@@ -196,9 +199,24 @@ const APP_ID_RE = /^[A-Za-z0-9._-]+$/;
 export const previousList = (text, add, except) => String(text || '').split('\n').map((s) => s.trim()).concat(add)
 	.filter((id, i, all) => id && APP_ID_RE.test(id) && !STOCK_LABELS[id] && id !== except && all.indexOf(id) === i);
 
-export const createHomeChooser = ({rootLuna, exec, readFile, writeFile, removeFile, version}) => {
+export const createHomeChooser = ({rootLuna, exec, readFile, writeFile, removeFile, version, restartService}) => {
 	const info = releaseInfo(version);
 	const runner = createRunner({rootLuna, exec, readFile, writeFile, removeFile});
+
+	// 4.0 and 4.5: the grant that lets the launcher's Uninstall alert reach uninstallConfirmed lives outside the
+	// package, and the installer does not remove it; only a watcher would, and a watcher runs only while a launcher is
+	// chosen. So it is written when a launcher is chosen and removed when LG Home is (docs/service.md, "Luna access
+	// files"). Run right after the choice file changes, before the watcher starts: a new grant needs the service to
+	// register again, which the app does here; left to the watcher's own apply, the service would be stopped under it.
+	const followAccess = async (run, res) => {
+		if (!info.accessFollowsChoice) return;
+		try {
+			const out = await run.run('accessApply');
+			if (/^restart-service$/m.test((out && out.stdout) || '') && restartService) await restartService();
+		} catch (e) {
+			res.warnings.push(`Could not update the launcher access: ${errorMessage(e)}`);
+		}
+	};
 
 	const readRecord = readDefaultApps;
 
@@ -378,6 +396,7 @@ export const createHomeChooser = ({rootLuna, exec, readFile, writeFile, removeFi
 					}
 				}
 				await recordPrevious(run, res, [state.recordHome, state.profileHome], appId);
+				await followAccess(run, res);
 
 				// 1. the settings record (4.0 has none)
 				if (!info.usesRecord) {
@@ -450,6 +469,7 @@ export const createHomeChooser = ({rootLuna, exec, readFile, writeFile, removeFi
 					res.warnings.push(`Could not stop the watcher: ${errorMessage(e)}`);
 				}
 				await run.remove(HOME_FILE);
+				await followAccess(run, res);
 				if (!info.usesRecord) {
 					// 4.0: no record and no Home app; LG Home is the ribbon, which the restored key list brings back
 					res.stockId = STOCK_HOME;

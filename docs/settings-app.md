@@ -509,6 +509,11 @@ On 5 and 10–12, the existing persistent boot restore copy handles uninstall wi
 it confirms absence, restores the record/profile and preload policy, and removes the link and copy.
 Failed restoration retains that state for retry.
 
+With no launcher chosen there is no watcher and no boot entry, so nothing of Home Chooser's may then live outside the
+package: the boot restore copy is staged only for a boot entry, and the 4.x Uninstall alert grant exists only while a
+launcher is chosen ([service.md](service.md#luna-access-files)). An uninstall then leaves only what the installer
+removes itself, and `/tmp`.
+
 ### A leftover Home
 
 An earlier installation or interrupted restore may leave the record's `home`, and on 10.x and

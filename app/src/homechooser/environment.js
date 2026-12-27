@@ -42,6 +42,7 @@ export const loadEnvironment = async (platform = createPlatform(), {onProgress} 
 		readFile: platform.readFile,
 		writeFile: platform.writeFile,
 		removeFile: platform.removeFile,
+		restartService: platform.restartService,
 		version: release.version
 	};
 	const homeKeyHook = createHomeKeyHook(deps);
