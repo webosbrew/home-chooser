@@ -68,7 +68,7 @@ This archive is a build artifact, not part of the package.
 | `proc.c` | Process spawn, output limits, timeout and child reaping |
 | `fs.c` | Shared bounded reads, directory creation and atomic writes |
 | `policy.c` | Pure allow-lists and decision helpers |
-| `homekey-main.c`, `homekey.c`, `homekey-generator.c`, `homekey-shapes.inc` | Worker role, live key-filter transaction and guarded JS generation |
+| `homekey-main.c`, `homekey.c` and `homekey-generator.c` | Worker role, live key-filter transaction and guarded JS generation |
 | `apps.c` | Stored Home choice, icon loading and app/process field projection |
 | `bootlink.c` | Boot link methods and legacy restore staging |
 | `notify.c` | Bounded notification acceptance check and logging |
