@@ -28,7 +28,7 @@ typedef struct {
     const char *last_input; /* getLastInput: NULL no answer, "!refuse" returnValue false, "!none" no id */
     int launch_fail, last_input_calls; /* launch_fail 1: refused, 2: no reply */
     int launcher_launches; /* 6-9: launches of the chosen launcher, before the stock Home close */
-    gboolean launcher_running, launch_fronts, no_splash; /* in `running`; a launch puts it in front; appinfo noSplash */
+    gboolean launch_fronts, no_splash; /* a launch puts it in front; appinfo noSplash */
     GString *order; /* 6-9: "launch:<id> " and "close:<id> " as they happen */
     GString *launched; /* ids of every launch, each followed by a space */
     GString *closed; /* ids of every closeByAppId, each followed by a space */
@@ -167,7 +167,6 @@ static char *fake_call(const char *uri, const char *payload, int timeout, void *
             r = response(TRUE); jvalue_ref list = jarray_create(NULL);
             if (f->home_pid) { jvalue_ref e = jobject_create(); put_str(e, "id", STOCK); put_str(e, "processid", f->home_pid); jarray_append(list, e); }
             if (f->hc_running) { jvalue_ref e = jobject_create(); put_str(e, "id", HC_APP_ID); put_str(e, "processid", "300"); jarray_append(list, e); }
-            if (f->launcher_running) { jvalue_ref e = jobject_create(); put_str(e, "id", "my.home"); put_str(e, "processid", "400"); jarray_append(list, e); }
             jobject_set(r, key_buf("running"), list);
         }
     } else if (eq(method, "launch")) {
@@ -813,7 +812,7 @@ static void spin(unsigned ms) {
 }
 /* A closed stock Home, empty foreground, settle check pending. */
 static Fixture *settle_setup(unsigned settle_ms, unsigned stopped_ms) {
-    Fixture *f = setup(6, "my.home"); proc_setup(f); f->home_pid = "100"; f->foreground = "";
+    Fixture *f = setup(6, "my.home"); proc_setup(f); f->home_pid = "100"; f->foreground = ""; f->launch_fail = 1;
     f->w->c.gate_settle_ms = settle_ms; f->w->c.gate_stopped_ms = stopped_ms; hc_watch_start(f->w); return f;
 }
 #define STOCK_EVENT(what) "{\"returnValue\":true,\"event\":\"" what "\",\"appId\":\"com.webos.app.home\"}"
@@ -1638,13 +1637,13 @@ static void test_gate_first(void) {
             eq(f->order->str, LAUNCHED_CLOSED "launch:com.webos.app.home ") && !f->w->gate_shown_source);
         teardown(f);
     }
-    /* G34: the settle check while the launched launcher is still loading. */
-    f = first_setup(7, ""); f->launcher_running = TRUE; f->w->c.gate_settle_ms = 150; f->w->c.gate_stopped_ms = 0; hc_watch_start(f->w);
-    event(f, 'L', STOCK_EVENT("stop"));
-    CHECK("G34 launcher running, nothing in front: not yet", !f->launches && f->w->gate_settle_source);
+    /* G34: after a launch-first close LG Home's exit does not shorten the settle wait. */
+    f = first_setup(7, ""); f->w->c.gate_settle_ms = 150; f->w->c.gate_stopped_ms = 0; hc_watch_start(f->w);
+    event(f, 'L', STOCK_EVENT("stop")); f->home_pid = NULL; event(f, 'B', NULL);
+    CHECK("G34 the launcher may still be loading: not yet", !f->launches && f->w->gate_settle_source && !f->w->gate_exited);
     spin(350); CHECK("G34 still nothing at the deadline: launched", f->launches == 1 && !f->w->gate_settle_source); teardown(f);
-    f = first_setup(7, ""); f->launcher_running = TRUE; f->w->c.gate_settle_ms = 150; f->w->c.gate_stopped_ms = 0; hc_watch_start(f->w);
-    event(f, 'L', STOCK_EVENT("stop")); f->foreground = "my.home"; spin(350);
+    f = first_setup(7, ""); f->w->c.gate_settle_ms = 150; hc_watch_start(f->w);
+    f->foreground = "my.home"; spin(350);
     CHECK("G34 it came to the front: nothing more", !f->launches && !f->w->gate_settle_source); teardown(f);
     /* Overlay launcher: as before. */
     f = first_setup(7, LIVETV); g_hash_table_insert(f->windows, "my.home", "overlay"); f->no_splash = TRUE; start(f);

@@ -172,9 +172,9 @@ closed.
   input, full-screen: the launcher). It happens at most once per close, never when something is in front, when
   the foreground did not answer, or once the gate is unmounted or released (those and a clean end cancel the
   timer), and the decision is logged (`home gate: nothing in front after the stock Home close; launched ...`).
-  It is also skipped when the gate has already run since the close. When a launcher was launched before the close and
-  `running` lists it, an empty foreground before the `gate_settle_ms` deadline is taken as still loading: the check
-  runs again at the deadline. Every gate run that opens or releases something (not a preload) rewrites `/tmp/homechooser-runtime/home-gate/decided`; if its mtime is not
+  It is also skipped when the gate has already run since the close. When the launcher was launched before the close (and not refused), LG Home's exit
+  does not bring the check forward: it runs `gate_settle_ms` after the close, since the launcher may still be loading
+  with an empty foreground and `running` need not list it yet (7.6.0 VM). Every gate run that opens or releases something (not a preload) rewrites `/tmp/homechooser-runtime/home-gate/decided`; if its mtime is not
   before the close, the watcher logs `home gate: the gate already ran since the stock Home close; nothing launched`
   and skips, without asking the foreground. `getForegroundAppInfo` can answer empty for 10+ s after a web launcher
   opened (7.6.0, 8.x), so the foreground alone would add a second, redundant launch after SAM's idle

@@ -167,18 +167,6 @@ static gboolean gate_retry(gpointer context)
     return G_SOURCE_REMOVE;
 }
 
-static gboolean launcher_running(HCWatch *w)
-{
-    if (!w->gate_settle_launcher) return FALSE;
-    jvalue_ref r = watch_call(w, SAM "running", "{}", 5);
-    jvalue_ref list = reply_ok(r) ? member(r, "running") : NULL;
-    gboolean found = FALSE;
-    for (ssize_t i = 0; list && jis_array(list) && i < jarray_size(list) && !found; i++) {
-        char *id = get_string(jarray_get(list, i), "id"); found = eq(id, w->gate_settle_launcher); g_free(id);
-    }
-    j_release(&r); return found;
-}
-
 /* Once per close. Still no foreground app: launch stock Home's id, so the gate runs and decides
  * (overlay: last input, full-screen: the launcher). Never when something is in front, or when the
  * gate is no longer mounted. */
@@ -201,12 +189,6 @@ static gboolean gate_settled(gpointer context)
     char *front = reply_ok(r) ? get_string(r, "appId") : NULL;
     if (!r || !reply_ok(r)) watch_log(w, "home gate: foreground unknown after the stock Home close; nothing launched");
     else if (front && *front) watch_log(w, "home gate: %s in front after the stock Home close; nothing launched", front);
-    else if (g_get_monotonic_time() < w->gate_settle_end && launcher_running(w)) {
-        /* The launcher launched before the close is still on its way up (the foreground can stay empty
-         * while it loads): look once more when the check was due anyway. */
-        watch_log(w, "home gate: nothing in front yet, %s is running; checking again later", w->gate_settle_launcher);
-        w->gate_settle_source = g_timeout_add((unsigned)((w->gate_settle_end - g_get_monotonic_time()) / 1000 + 1), gate_settled, w);
-    }
     else {
         jvalue_ref l = watch_id_call(w, SAM "launch", STOCK, 5);
         watch_log(w, "home gate: nothing in front after the stock Home close; launched %s so the gate runs: %s", STOCK, l ? jvalue_stringify(l) : "no reply");
@@ -220,10 +202,12 @@ static gboolean gate_settled(gpointer context)
 
 /* The closed stock Home has exited, so there is no reason to wait out gate_settle_ms. SAM's idle
  * relaunch through the gate, where it happens, follows within about a second: give it gate_stopped_ms,
- * never past the time the check was already due. Only the first report after a close counts. */
+ * never past the time the check was already due. Only the first report after a close counts.
+ * Not after a launch-first close: that launcher may still be loading with an empty foreground (over 10 s
+ * on 7.6), and `running` need not list it yet, so the check keeps its full wait. */
 static void gate_exited(HCWatch *w)
 {
-    if (!w->gate_settle_source || w->gate_exited) return;
+    if (!w->gate_settle_source || w->gate_exited || w->gate_settle_launcher) return;
     w->gate_exited = TRUE;
     gint64 left = (w->gate_settle_end - g_get_monotonic_time()) / 1000;
     g_source_remove(w->gate_settle_source);
@@ -241,7 +225,7 @@ void gate_life(HCWatch *w, jvalue_ref r)
  * nobody. Ask `running` once; no answer leaves the timer as it is. */
 void gate_subscribed(HCWatch *w)
 {
-    if (!w->gate_settle_source || w->gate_exited) return;
+    if (!w->gate_settle_source || w->gate_exited || w->gate_settle_launcher) return;
     jvalue_ref r = watch_call(w, SAM "running", "{}", 5);
     jvalue_ref list = reply_ok(r) ? member(r, "running") : NULL;
     if (list && jis_array(list)) {
