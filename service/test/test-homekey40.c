@@ -20,6 +20,7 @@ static char *fake(const char *uri, const char *payload, int timeout, void *conte
     (void)context; assert(timeout > 0 && timeout <= 5);
     if (strstr(uri, "getCurrentState")) return g_strdup("{\"returnValue\":true,\"currentState\":\"launcher\"}");
     if (strstr(uri, "createToast")) return g_strdup("{\"returnValue\":false}");
+    if (strstr(uri, "getForegroundAppInfo")) return g_strdup("{\"returnValue\":true,\"appId\":\"com.webos.app.home\"}");
     if (strstr(uri, "getAppInfo"))
         return g_strdup(!app_installed ? "{\"returnValue\":false}" :
             overlay_app ? "{\"returnValue\":true,\"appInfo\":{\"defaultWindowType\":\"overlay\"}}" : "{\"returnValue\":true,\"appInfo\":{\"id\":\"x\"}}");

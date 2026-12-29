@@ -41,7 +41,9 @@ Inside the unit, bounded calls wait for both `surfacemanager/getCurrentState` (a
 `currentState`) and configd's valid, nonempty keyFilters list. There are at most 30 attempts, with
 one second between attempts and a timeout on every call. Once a launcher redirect is certain (flag present, valid choice, generation succeeded, app installed), a
 best-effort `createToast` says “Your new home will start shortly”, with `sourceId: org.webosbrew.homechooser`, `noaction: true` and
-the privileged `com.webos.applicationManager` identity. Toast failure does not block apply.
+the privileged `com.webos.applicationManager` identity. Toast failure does not block apply. It is not shown when
+`getForegroundAppInfo` (one try, 2 s at most) already names the launcher: some launchers open themselves as the TV
+starts, before this runs. Anything else in front, or no answer, and it is shown.
 
 After the attempt, the daemon runs the native watcher in `service/src/watcher/`
 ([service.md](service.md#native-source-layout), [Persistence](settings-app.md#persistence)).
@@ -294,7 +296,7 @@ version, hash or mtime of the stock file: every run re-reads it, so the check is
 Missing corpus sources skip their pairs.
 
 The native ARM transaction test runs under qemu with real firmware libraries and fake Luna:
-readiness, failed toast, list metadata/order, live changes, missing apps, failed writes/readbacks,
+readiness, failed toast, no toast over a launcher already in front, list metadata/order, live changes, missing apps, failed writes/readbacks,
 verified restoration, retained files on recovery failure and empty-list refusal.
 
 The E2E runner expects the first apply to be live and verifies Home after boot; see

@@ -18,11 +18,18 @@ static jvalue_ref mask;
 static int persistent_writes, reconfigures, clear_stuck, clear_needs_reconfigure, clear_pending, clear_reject, cannot_toasts, override_toasts, toast_fail, reconf_slow, gap_reads;
 static GString *logbuf;
 static void klogcap(const char *line, void *context) { (void)context; g_string_append(logbuf, line); g_string_append_c(logbuf, '\n'); }
+/* What getForegroundAppInfo says is in front; NULL: it fails. */
+static const char *front = "com.webos.app.home";
+static int front_asks;
 static int sets, gets, fails, corrupt_reads, corrupt_after_set, toasts, starts, app_installed = 1, ready = 1;
 static char *fake(const char *uri, const char *payload, int timeout, void *context) {
     (void)context; assert(timeout > 0 && timeout <= (strstr(uri, "reconfigure") ? 30 : 5));
     if (strstr(uri, "getCurrentState")) return g_strdup(ready ? "{\"returnValue\":true,\"currentState\":\"launcher\"}" : "{}");
     if (strstr(uri, "createToast")) { toasts++; if (strstr(payload, "will start shortly")) starts++; if (strstr(payload, "cannot change Home")) cannot_toasts++; if (strstr(payload, "taken over the Home button")) override_toasts++; return g_strdup(toast_fail > 0 && strstr(payload, "taken over the Home button") && toast_fail-- ? "{\"returnValue\":false}" : "{\"returnValue\":true}"); }
+    if (strstr(uri, "getForegroundAppInfo")) {
+        front_asks++;
+        return front ? g_strdup_printf("{\"returnValue\":true,\"appId\":\"%s\"}", front) : g_strdup("{\"returnValue\":false}");
+    }
     if (strstr(uri, "getAppInfo")) return g_strdup(app_installed ? "{\"returnValue\":true}" : "{\"returnValue\":false}");
     if (strstr(uri, "reconfigure")) {
         reconfigures++;
@@ -201,6 +208,15 @@ int main(int argc, char **argv) {
     g_file_set_contents(home,"",-1,NULL); assert(run(&o,"boot",FALSE)==0); assert(starts==0);
     g_file_set_contents(home,"other.home",-1,NULL);
     assert(run(&o,"boot",FALSE)==0); assert(starts==1); starts=0;
+    /* No toast when the launcher is already in front, and the filter is applied all the same. Another app in front, an
+     * empty foreground or no answer: announced as before. Only a boot asks. */
+    assert(run(&o,"stop",FALSE)==0); assert(jvalue_equal(current,original));
+    front="other.home"; int asks=front_asks, applied=sets;
+    assert(run(&o,"boot",FALSE)==0); assert(starts==0 && front_asks==asks+1 && sets==applied+1); status(&o,"active=yes\n");
+    const char *behind[]={"some.app","",NULL};
+    for(int i=0;i<3;i++){ front=behind[i]; starts=0; assert(run(&o,"boot",FALSE)==0); assert(starts==1); }
+    asks=front_asks; assert(run(&o,"refresh",FALSE)==0); assert(run(&o,"apply",FALSE)==0); assert(front_asks==asks);
+    front="com.webos.app.home"; starts=0;
     fails=-1; assert(run(&o,"stop",FALSE)==1); /* retain selected file during failed restore */
     jvalue_ref item=jarray_get(current,1); raw_buffer b=jstring_get_fast(jobject_get(item,kb("file")));
     char *p=g_strndup(b.m_str,b.m_len); assert(g_file_test(p,G_FILE_TEST_EXISTS)); g_free(p);

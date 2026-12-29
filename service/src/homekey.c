@@ -136,6 +136,13 @@ static gboolean toast(const HCKeyOps *o, const char *message) {
     gboolean ok = success(r);
     j_release(&r); j_release(&p); return ok;
 }
+/* The launcher is what SAM has in front. No answer counts as no: the caller then behaves as without the check. */
+static gboolean in_front(const HCKeyOps *o, const char *id) {
+    jvalue_ref r = call(o, "luna://com.webos.applicationManager/getForegroundAppInfo", "{}", 2);
+    char *front = success(r) ? str(r, "appId") : NULL;
+    gboolean yes = front && !strcmp(front, id);
+    g_free(front); j_release(&r); return yes;
+}
 static gboolean select_list(const HCKeyOps *o, jvalue_ref list, jvalue_ref before, gboolean *persistent) {
     if (persistent) *persistent = FALSE;
     if (!valid(o, list, TRUE)) { klog(o, "keyFilters write refused: the list is not valid"); return FALSE; }
@@ -380,8 +387,9 @@ int hc_key_run_ex(const HCKeyOps *o, const char *action, gboolean force_stock, g
         gboolean equal = actual && !strcmp(expected, actual);
         g_free(bytes); g_free(expected); g_free(actual);
         if (!equal) { reason = g_strdup("generated file checksum mismatch"); goto done; }
-        /* Only a boot that really redirects Home announces it; stock and error boots stay silent. */
-        if (boot) toast(o, "Your new home will start shortly");
+        /* Only a boot that really redirects Home announces it; stock and error boots stay silent, and so does
+         * one where the launcher is already in front (some open themselves as the TV starts). */
+        if (boot && !in_front(o, choice)) toast(o, "Your new home will start shortly");
         /* An unchanged choice and stock bytes need no loader churn. */
         gboolean unchanged = has_ours(o, current);
         if (mode == HC_KEY_INSERT) {
