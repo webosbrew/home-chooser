@@ -107,7 +107,7 @@ flowchart LR
         i10["foreground empty"] --> s10["SAM launches the profile's idleApp"]
         s10 -- "full-screen launcher" --> l10b["chosen launcher"]
         s10 -- "overlay launcher<br/>(support false)" --> t10["last input<br/>Live TV or HDMI"]
-        w10c["watcher"] -- "closes the LG Home the boot started,<br/>once, after the launcher is in front" --> h10["stock LG Home"]
+        w10c["watcher"] -- "closes LG Home once if it runs,<br/>after the launcher is in front" --> h10["stock LG Home"]
         w10c -- "overlay launcher: once per boot,<br/>nothing full-screen in front" --> t10
     end
     subgraph w11["webOS 11 and later"]
