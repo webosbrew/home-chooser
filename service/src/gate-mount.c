@@ -36,7 +36,7 @@ static int real_unbind(const char *target, void *context)
 }
 HCGateOps hc_gate_ops(char *(*call)(const char *, const char *, int, void *), void *context)
 {
-    HCGateOps o = {HC_GATE_BINARY, HC_GATE_DIR, HC_GATE_TARGET, "/proc/self/mountinfo", NULL, NULL, call, context, "/proc", FALSE, NULL};
+    HCGateOps o = {HC_GATE_BINARY, HC_GATE_DIR, HC_GATE_TARGET, "/proc/self/mountinfo", NULL, NULL, call, context, "/proc", FALSE, NULL, NULL, NULL};
     return o;
 }
 char *hc_gate_marker(const char *dir) { return g_build_filename(dir, "released", NULL); }
@@ -156,6 +156,7 @@ gboolean hc_gate_close_stock(const HCGateOps *o, GString *log)
     }
     if (!list) g_string_append_printf(log, "running: %s; ", text ? "unusable reply" : "no reply");
     else if (!found) { g_string_append(log, "stock Home not running; "); done = TRUE; }
+    else if (safe && o->before_close && !o->before_close(o->before_context, log)) done = FALSE;
     else if (safe) {
         char *reply = o->call(SAM "closeByAppId", "{\"id\":\"" HC_STOCK_HOME_ID "\",\"forceMode\":true}", 5, o->context);
         jvalue_ref c = parse_object(reply);

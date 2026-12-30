@@ -68,6 +68,11 @@ static char *fake(const char *uri, const char *payload, int timeout, void *conte
     jobject_set(reply, kb("configs"), configs);
     char *text = g_strdup(jvalue_stringify(reply)); j_release(&reply); return text;
 }
+/* The boot toast is sent and never answered: it must not reach `call`, and must go out before the write. */
+static int unanswered, unanswered_sets;
+static void fake_send(const char *uri, const char *payload, void *context) {
+    (void)context; assert(strstr(uri, "createToast") && strstr(payload, "will start shortly")); unanswered++; unanswered_sets = sets;
+}
 static char lastout[1024];
 static int run_ex(HCKeyOps *o, const char *action, gboolean stock, gboolean clear) {
     GString *out = g_string_new(NULL); int rc = hc_key_run_ex(o, action, stock, clear, out);
@@ -86,7 +91,7 @@ int main(int argc, char **argv) {
     setbuf(stdout,NULL);
     assert(argc == 3);
     logbuf = g_string_new(NULL);
-    HCKeyOps o = {argv[1], argv[2], NULL, fake, NULL, 3, 0, klogcap};
+    HCKeyOps o = {argv[1], argv[2], NULL, fake, NULL, 3, 0, klogcap, NULL};
     char *os = g_build_filename(o.state_dir, "starfish-release", NULL); o.release_file = os;
     char *flag = g_build_filename(o.state_dir, "homekey", NULL), *home = g_build_filename(o.state_dir, "home", NULL);
     g_file_set_contents(os, "Rockhopper release 7.6.0-19 (mullet-mullet)\n", -1, NULL);
@@ -97,6 +102,14 @@ int main(int argc, char **argv) {
     status(&o, "active=no\n");
     assert(run(&o, "boot", FALSE) == 0); assert(sets == 1); assert(toasts >= 2 && starts == 1);
     status(&o, "active=yes\n");
+    {   /* with a send op the boot apply waits for no toast; once per boot run */
+        HCKeyOps s = o; s.send = fake_send;
+        assert(run(&s, "stop", FALSE) == 0); int w0 = sets, t0 = toasts;
+        assert(run(&s, "boot", FALSE) == 0); assert(strstr(lastout, "active=yes\n"));
+        assert(unanswered == 1 && unanswered_sets == w0 && sets == w0 + 1 && toasts == t0);
+        assert(run(&s, "refresh", FALSE) == 0); assert(unanswered == 1);
+        sets = 1; /* the count the checks below start from */
+    }
     assert(jarray_size(current) == jarray_size(original));
     jvalue_ref normalized = jvalue_duplicate(current);
     for (int i = 1; i < 3; i++) {

@@ -6,13 +6,13 @@
 #include "json.h"
 #include "log.h"
 #include "policy.h"
+#include "proc.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/mount.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 HCGateConfig hc_gate_config(void)
@@ -47,31 +47,14 @@ static gboolean launch(const HCGateConfig *c, const char *identity, const char *
 
 /* Fire and forget: SAM answers a launch of com.webos.app.home only once this process, which is
  * that app's current instance, has exited, so waiting for the reply just stalls the release. The
- * request goes out from a grandchild in its own session (a kill of the gate's process group does not
- * reach it), reparented to init when the gate exits; alarm() bounds its life. FALSE: not spawned. */
+ * request goes out detached (a kill of the gate's process group does not reach it). FALSE: not spawned. */
 static gboolean launch_detached(const HCGateConfig *c, const char *identity, const char *id)
 {
     jvalue_ref p = jobject_create(); put_str(p, "id", id);
-    char *payload = g_strdup(jvalue_stringify(p));
+    const char *argv[] = {c->luna_send, "-a", identity, "-n", "1", "luna://com.webos.applicationManager/launch", jvalue_stringify(p), NULL};
+    gboolean sent = run_detached(argv, 10);
     j_release(&p);
-    pid_t pid = fork();
-    if (pid == 0) {
-        if (setsid() < 0 || (pid = fork()) < 0) _exit(127);
-        if (pid > 0) _exit(0);
-        static char *const envp[] = {"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "HOME=/root", NULL};
-        const char *argv[] = {c->luna_send, "-a", identity, "-n", "1", "luna://com.webos.applicationManager/launch", payload, NULL};
-        int nul = open("/dev/null", O_RDWR);
-        dup2(nul, 0); dup2(nul, 1); dup2(nul, 2);
-        for (int fd = 3; fd < 1024; fd++) close(fd);
-        alarm(10);
-        execve(argv[0], (char *const *)argv, envp);
-        _exit(127);
-    }
-    g_free(payload);
-    if (pid < 0) return FALSE;
-    int status = 0;
-    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    return sent;
 }
 
 /* Stock Home only works from /usr/bin/com.webos.app.home: ls-hubd gives its LS2 role by exe path.

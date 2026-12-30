@@ -20,7 +20,8 @@ if not stream and args[2:4] != ['-n', '1']:
 uri, payload = args[-2], json.loads(args[-1])
 method = uri.rsplit('/', 1)[-1]
 entry = {'uri': uri, 'payload': payload, 'args': args, 'pid': os.getpid(),
-         'parent': os.getppid(), 'group': os.getpgrp(), 'stream': stream}
+         'parent': os.getppid(), 'group': os.getpgrp(), 'stream': stream,
+         'ms': int(time.monotonic() * 1000)}
 fd = os.open(root + '/calls.jsonl', os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
 os.write(fd, (json.dumps(entry) + '\n').encode())
 os.close(fd)

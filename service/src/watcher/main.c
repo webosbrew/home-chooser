@@ -16,6 +16,7 @@ typedef struct { Runner *runner; char tag; HCSubscription *subscription; } Feed;
 struct Runner {
     HCWatch *watch;
     HCLuna *luna;
+    const char *program; /* luna-send, for the calls nobody waits for */
     GMainLoop *loop;
     GQueue events;
     guint drain;
@@ -58,6 +59,10 @@ static gboolean stage_runtime(const HCWatchConfig *c)
 static char *runner_call(const char *uri, const char *payload, int timeout, void *context)
 {
     Runner *r = context; return hc_luna_call(uri, payload, timeout, r->luna);
+}
+static void runner_send(const char *uri, const char *payload, void *context)
+{
+    Runner *r = context; hc_luna_send(r->program, uri, payload);
 }
 static gboolean drain_events(gpointer context);
 static void wake(void *context)
@@ -134,6 +139,7 @@ int hc_watch_run(const HCWatchConfig *config, gboolean boot)
     r.luna = hc_luna_open(r.loop, config->luna_send);
     if (!r.luna) { g_main_loop_unref(r.loop); return 1; }
     HCWatchConfig c = *config;
+    r.program = config->luna_send;
     HCWatchOps ops = {.call = runner_call, .wake = wake, .context = &r};
     r.watch = hc_watch_new(&c, &ops);
     if (!stage_runtime(&c)) watch_log(r.watch, "cannot stage all runtime recovery files in %s", c.runtime);
@@ -151,7 +157,7 @@ int hc_watch_run(const HCWatchConfig *config, gboolean boot)
     guint signal_source = g_unix_fd_add(pipefd[0], G_IO_IN, stop_signal, &r);
     /* Boot apply uses the same bounded luna-send transport. The watcher
      * still runs on readiness failure and retries the live filter on app events. */
-    HCKeyOps key = {c.state_dir, c.stock_js, c.release_file, runner_call, &r, 30, 1000, NULL};
+    HCKeyOps key = {c.state_dir, c.stock_js, c.release_file, runner_call, &r, 30, 1000, NULL, runner_send};
     GString *output = g_string_new(NULL);
     if (boot) {
         hc_key_run(&key, "boot", FALSE, output);
