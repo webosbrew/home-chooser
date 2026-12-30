@@ -91,7 +91,7 @@ int main(int argc, char **argv) {
     char *home = g_build_filename(state, "home", NULL), *snap = g_build_filename(state, "keyfilters-stock.json", NULL);
     assert(!g_mkdir_with_parents(state, 0755));
     g_file_set_contents(flag, "", -1, NULL); g_file_set_contents(home, "test.home\n", -1, NULL);
-    HCKeyOps o = {state, stock_js, os, fake, NULL, 2, 0, NULL, NULL};
+    HCKeyOps o = {state, stock_js, os, fake, NULL, 2, 0, NULL};
     /* Two firmware lists: an update may add, drop or reorder other handlers. */
     const char *lists[] = {
         "[{\"file\":\"/other.js\",\"handler\":\"first\",\"extra\":[1,true]},{\"file\":\"" STOCK_LITERAL "\",\"handler\":\"second\",\"extra\":{\"a\":2}}]",
@@ -120,7 +120,7 @@ int main(int argc, char **argv) {
         if (expect[0] == 'R') {
             CHECK(rc == 0, "rc %d", rc); CHECK(expected, "test bug: shape not known (%s)", why ? why : "?");
             CHECK(strstr(out->str, "active=yes") && !strstr(out->str, "reason="), "not active: %s", out->str);
-            CHECK(starts == (live ? 0 : 1), "announce toasts %d", starts);
+            CHECK(starts == 0, "start toasts %d", starts);
             int stockish = 0;
             for (ssize_t i = 0; i < jarray_size(current); i++) {
                 char *f = entry_file(current, i), *want = entry_file(firmware, i);

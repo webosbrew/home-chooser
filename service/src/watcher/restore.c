@@ -57,7 +57,7 @@ int key_refresh(HCWatch *w, gboolean stock)
     if (stock) { w->saw_mine = FALSE; w->override_pending = FALSE; } /* stock is what is wanted: nothing of ours to lose */
     if (w->key_mode == HC_KEY_NONE) return 0;
     if (w->ops.key) return w->ops.key(stock, w->ops.context);
-    HCKeyOps ops = {w->c.state_dir, w->c.stock_js, w->c.release_file, w->ops.call, w->ops.context, 30, 1000, NULL, NULL};
+    HCKeyOps ops = {w->c.state_dir, w->c.stock_js, w->c.release_file, w->ops.call, w->ops.context, 30, 1000, NULL};
     GString *out = g_string_new(NULL);
     int rc = hc_key_run(&ops, "refresh", stock, out);
     watch_log(w, "Home key refresh%s: %s", stock ? " stock" : "", out->str);

@@ -11,8 +11,6 @@ typedef struct {
     unsigned retry_ms;
     /* Optional: one line of the transaction's log (syslog in the service); NULL discards them. */
     void (*log)(const char *line, void *context);
-    /* Optional: send a call and do not wait for its reply (the boot toast). NULL falls back to call. */
-    void (*send)(const char *uri, const char *payload, void *context);
 } HCKeyOps;
 /* How this firmware's Home key is redirected: not at all (5, 10+, 4.5: the settings record and profile), by
  * a changed copy of systemUi.js (6-9), or by an entry of ours inserted before handleSystemKeys (4.0). */

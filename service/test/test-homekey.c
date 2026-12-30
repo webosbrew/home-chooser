@@ -68,11 +68,6 @@ static char *fake(const char *uri, const char *payload, int timeout, void *conte
     jobject_set(reply, kb("configs"), configs);
     char *text = g_strdup(jvalue_stringify(reply)); j_release(&reply); return text;
 }
-/* The boot toast is sent and never answered: it must not reach `call`, and must go out before the write. */
-static int unanswered, unanswered_sets;
-static void fake_send(const char *uri, const char *payload, void *context) {
-    (void)context; assert(strstr(uri, "createToast") && strstr(payload, "will start shortly")); unanswered++; unanswered_sets = sets;
-}
 static char lastout[1024];
 static int run_ex(HCKeyOps *o, const char *action, gboolean stock, gboolean clear) {
     GString *out = g_string_new(NULL); int rc = hc_key_run_ex(o, action, stock, clear, out);
@@ -91,7 +86,7 @@ int main(int argc, char **argv) {
     setbuf(stdout,NULL);
     assert(argc == 3);
     logbuf = g_string_new(NULL);
-    HCKeyOps o = {argv[1], argv[2], NULL, fake, NULL, 3, 0, klogcap, NULL};
+    HCKeyOps o = {argv[1], argv[2], NULL, fake, NULL, 3, 0, klogcap};
     char *os = g_build_filename(o.state_dir, "starfish-release", NULL); o.release_file = os;
     char *flag = g_build_filename(o.state_dir, "homekey", NULL), *home = g_build_filename(o.state_dir, "home", NULL);
     g_file_set_contents(os, "Rockhopper release 7.6.0-19 (mullet-mullet)\n", -1, NULL);
@@ -100,14 +95,12 @@ int main(int argc, char **argv) {
     jvalue_ref original = jvalue_duplicate(current);
     ready = 0; assert(run(&o, "boot", FALSE) == 1); assert(sets == 0 && gets == 3 && starts == 0); ready = 1;
     status(&o, "active=no\n");
-    assert(run(&o, "boot", FALSE) == 0); assert(sets == 1); assert(toasts >= 2 && starts == 1);
+    assert(run(&o, "boot", FALSE) == 0); assert(sets == 1); assert(toasts >= 1 && starts == 0);
     status(&o, "active=yes\n");
-    {   /* with a send op the boot apply waits for no toast; once per boot run */
-        HCKeyOps s = o; s.send = fake_send;
-        assert(run(&s, "stop", FALSE) == 0); int w0 = sets, t0 = toasts;
-        assert(run(&s, "boot", FALSE) == 0); assert(strstr(lastout, "active=yes\n"));
-        assert(unanswered == 1 && unanswered_sets == w0 && sets == w0 + 1 && toasts == t0);
-        assert(run(&s, "refresh", FALSE) == 0); assert(unanswered == 1);
+    {   /* a boot that redirects Home sends no toast at all */
+        assert(run(&o, "stop", FALSE) == 0); int w0 = sets, t0 = toasts;
+        assert(run(&o, "boot", FALSE) == 0); assert(strstr(lastout, "active=yes\n"));
+        assert(sets == w0 + 1 && toasts == t0 && starts == 0);
         sets = 1; /* the count the checks below start from */
     }
     assert(jarray_size(current) == jarray_size(original));
@@ -205,15 +198,15 @@ int main(int argc, char **argv) {
         /* back to the state this block found: the filter active for other.home (the checks below rely on it) */
         g_file_set_contents(home,"other.home",-1,NULL); assert(run(&o,"apply",FALSE)==0);
     }
-    /* No toast when boot restores stock: missing app, no flag, no choice; and a failed write announces first, then reports the error. */
+    /* No start toast, whether boot restores stock (missing app, no flag, no choice) or the write fails. */
     starts=0; app_installed=0; assert(run(&o,"boot",FALSE)==0); assert(starts==0); app_installed=1;
     assert(run(&o,"apply",FALSE)==0);
-    g_file_set_contents(home,"test.home",-1,NULL); fails=1; assert(run(&o,"boot",FALSE)==1); assert(starts==1); starts=0; fails=0; /* announced before the write; the error toast follows */
+    g_file_set_contents(home,"test.home",-1,NULL); fails=1; assert(run(&o,"boot",FALSE)==1); assert(starts==0); fails=0;
     assert(run(&o,"apply",FALSE)==0);
     unlink(flag); assert(run(&o,"boot",FALSE)==0); assert(starts==0); g_file_set_contents(flag,"",-1,NULL);
     g_file_set_contents(home,"",-1,NULL); assert(run(&o,"boot",FALSE)==0); assert(starts==0);
     g_file_set_contents(home,"other.home",-1,NULL);
-    assert(run(&o,"boot",FALSE)==0); assert(starts==1); starts=0;
+    assert(run(&o,"boot",FALSE)==0); assert(starts==0);
     fails=-1; assert(run(&o,"stop",FALSE)==1); /* retain selected file during failed restore */
     jvalue_ref item=jarray_get(current,1); raw_buffer b=jstring_get_fast(jobject_get(item,kb("file")));
     char *p=g_strndup(b.m_str,b.m_len); assert(g_file_test(p,G_FILE_TEST_EXISTS)); g_free(p);

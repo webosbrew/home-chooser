@@ -27,7 +27,4 @@ HCSubscription *hc_luna_subscribe(HCLuna *client, const char *uri, const char *p
 HCSubscription *hc_luna_once(HCLuna *client, const char *uri, const char *payload,
     HCSubscriptionReply reply, void *context);
 void hc_luna_cancel(HCSubscription *subscription);
-
-/* One privileged call nobody waits for (run_detached): the reply, if any, is dropped. program NULL: luna-send. */
-void hc_luna_send(const char *program, const char *uri, const char *payload);
 #endif

@@ -176,7 +176,7 @@ choice until the choice changes, the app applies again, or the TV restarts.
 stateDiagram-v2
     [*] --> Queued: boot, or the app starts the watcher
     Queued --> BootApply: systemd-run homechooser-home, daemon --boot
-    BootApply --> Start: 6-9 wait for compositor and configd, select the generated filter, toast (not waited for)
+    BootApply --> Start: 6-9 wait for compositor and configd, select the generated filter
     BootApply --> Start: 5 and 10+ nothing to apply
     Start --> Exit0: no usable choice, after the leftover-Home check
     Start --> OnlyClose: no choice, a previous launcher to close (LG Home chosen)

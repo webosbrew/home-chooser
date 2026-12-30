@@ -25,7 +25,7 @@ watcher opens the last input once after each boot by the same rule as the gate
 
 ## At boot
 
-The daemon's boot order is: wait for the compositor and configd, send the boot toast without waiting for it, write and
+The daemon's boot order is: wait for the compositor and configd, write and
 read back the volatile keyFilters list, then start the watcher, whose start-up check mounts the gate and closes a stock
 Home that is running. The gate is mounted only after the filter write is confirmed.
 
