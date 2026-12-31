@@ -5,6 +5,8 @@ All notable changes to Home Chooser are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-31
+
 ### Changed
 
 - On webOS 6 to 9 your launcher opens much sooner after a cold boot: a full-screen launcher is now opened first and LG Home is closed behind it, so the screen no longer goes black in between. Home Chooser also no longer waits for a fixed 20 seconds after closing LG Home.
@@ -103,7 +105,8 @@ The first release.
 - Never close an app while Home Chooser's panel is on screen. A change of Home, LG Home included, leaves the launcher it replaces to the watcher, which closes it once the panel is gone and another full-screen app is in front, at most once per change; the stock Home closes on 6–9 and 10+ wait for the panel too. Before, closing the old launcher under the panel let SAM bring up its idle app (the last input under an overlay launcher) and the panel closed before its "Done" toast.
 - On webOS 6 through 9, when a firmware update leaves the stock `systemUi.js` with a `launchHomeApp` Home Chooser does not recognise (or unreadable), Home opens LG Home: the home gate is no longer mounted while the Home key filter is stock, and returns with the redirect once the shape is known. After an update to webOS 10 or later, the generated key filters and the stock snapshot of the old install are removed.
 
-[Unreleased]: https://github.com/webosbrew/home-chooser/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/webosbrew/home-chooser/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/webosbrew/home-chooser/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/webosbrew/home-chooser/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/webosbrew/home-chooser/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/webosbrew/home-chooser/compare/v0.2.0...v0.2.1
